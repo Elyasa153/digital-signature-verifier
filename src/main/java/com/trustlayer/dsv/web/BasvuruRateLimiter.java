@@ -37,17 +37,34 @@ class BasvuruRateLimiter {
         Instant now = clock.instant();
         Instant cutoff = now.minus(WINDOW);
 
-        Deque<Instant> timestamps = hits.computeIfAbsent(key, k -> new ArrayDeque<>());
-        synchronized (timestamps) {
-            while (!timestamps.isEmpty() && timestamps.peekFirst().isBefore(cutoff)) {
-                timestamps.pollFirst();
+        // Pencereyi geçmiş IP'ler atılır; yoksa her yeni IP belleği kalıcı olarak büyütür.
+        // ponytail: her istekte tüm tabloyu tarar (son 10 dk'daki IP sayısı kadar); yük artarsa zamanlanmış temizliğe geç.
+        hits.keySet().forEach(k -> hits.computeIfPresent(k, (kk, ts) -> prune(ts, cutoff)));
+
+        boolean[] allowed = {false};
+        // compute aynı anahtar için atomik çalışır: eşzamanlı istekler sınırı birlikte aşamaz.
+        hits.compute(key, (k, ts) -> {
+            Deque<Instant> q = ts == null ? new ArrayDeque<>() : ts;
+            if (q.size() < MAX_REQUESTS) {
+                q.addLast(now);
+                allowed[0] = true;
             }
-            if (timestamps.size() >= MAX_REQUESTS) {
-                return false;
-            }
-            timestamps.addLast(now);
-            return true;
+            return q;
+        });
+        return allowed[0];
+    }
+
+    /** Pencereden eski kayıtları atar; kuyruk boşaldıysa null döner (anahtar tablodan silinir). */
+    private static Deque<Instant> prune(Deque<Instant> ts, Instant cutoff) {
+        while (!ts.isEmpty() && ts.peekFirst().isBefore(cutoff)) {
+            ts.pollFirst();
         }
+        return ts.isEmpty() ? null : ts;
+    }
+
+    /** Bellekte kaydı tutulan IP sayısı. */
+    int trackedIps() {
+        return hits.size();
     }
 
     /** Testlerin birbirini etkilememesi için sayacı sıfırlar. */
