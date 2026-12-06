@@ -23,6 +23,7 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.stereotype.Component;
 
 import com.trustlayer.dsv.ca.CertificateAuthority;
@@ -96,8 +97,16 @@ public class RegistrationAuthority {
         Application app = new Application(id, displayName, algorithm, contactName, email, Status.KOD_BEKLIYOR,
                 Instant.now(), "");
         String oneTimeCode = String.format("%06d", random.nextInt(1_000_000));
+        // Önce gönderilir, sonra kaydedilir: SMTP hatasında kodu kimseye ulaşmamış bir "açık başvuru" kalıp aynı
+        // kısa kodla yeniden başvuruyu engellemesin. Metot synchronized olduğu için kod kayıttan önce onaylanamaz.
+        try {
+            codeSender.send(email, id, oneTimeCode);
+        } catch (MailException e) {
+            log.warn("Doğrulama e-postası gönderilemedi (başvuru {}): {}", id, e.getMessage());
+            throw new IllegalArgumentException(
+                    "Doğrulama e-postası gönderilemedi. E-posta adresini kontrol edip yeniden deneyin.");
+        }
         save(new Stored(app, hash(oneTimeCode), Instant.now().plus(CODE_VALIDITY), 0));
-        codeSender.send(email, id, oneTimeCode);
         audit.record("başvuran <" + email + ">", "BASVURU", id, displayName + ", " + algorithm);
         return app;
     }
