@@ -73,6 +73,8 @@ class EndToEndTest {
         mvc.perform(multipart("/dogrula").file(new MockMultipartFile("pdf", "b.pdf", "application/pdf", report)))
                 .andExpect(content().string(containsString("Belge geçerli")))
                 .andExpect(content().string(containsString("Örnek Devlet Hastanesi")))
+                .andExpect(content().string(containsString("Dosyadan hesaplanan")))
+                .andExpect(content().string(containsString("Özetler aynı")))
                 .andExpect(content().string(not(containsString("data-sonuc=\"kaldi\""))));
 
         // Tek bayt değişikliği.

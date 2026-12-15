@@ -4,11 +4,17 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.cert.X509CRL;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Date;
+import java.util.HexFormat;
 import java.util.List;
 
 import org.apache.pdfbox.Loader;
@@ -16,6 +22,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.interactive.digitalsignature.PDSignature;
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1InputStream;
+import org.bouncycastle.asn1.ASN1OctetString;
 import org.bouncycastle.asn1.DERSet;
 import org.bouncycastle.asn1.cms.Attribute;
 import org.bouncycastle.asn1.cms.AttributeTable;
@@ -107,37 +114,42 @@ class PadesSignature implements PdfSigner, PdfVerifier {
     }
 
     private VerificationResult check(PDSignature signature, byte[] pdf) {
+        Kanit k = new Kanit(pdf.length, signature.getByteRange());
         // 2. Belge değişmiş mi?
         int[] range = signature.getByteRange();
         if (range.length != 4 || range[0] != 0 || range[1] > range[2] || (long) range[2] + range[3] != pdf.length) {
-            return modified("İmzadan sonra dosyaya veri eklenmiş ya da imza alanı bozulmuş.");
+            return modified("İmzadan sonra dosyaya veri eklenmiş ya da imza alanı bozulmuş.", k);
         }
         X509Certificate cert;
         Instant signedAt;
         try {
             // /Contents sabit boyutlu ayrılır, sonu sıfır dolgulu; yalnız ilk ASN.1 nesnesi CMS'tir.
             ContentInfo info = ContentInfo.getInstance(new ASN1InputStream(signature.getContents()).readObject());
-            CMSSignedData cms = new CMSSignedData(new CMSProcessableByteArray(signature.getSignedContent(pdf)), info);
+            byte[] signedContent = signature.getSignedContent(pdf);
+            CMSSignedData cms = new CMSSignedData(new CMSProcessableByteArray(signedContent), info);
             SignerInformation signer = cms.getSignerInfos().getSigners().iterator().next();
+            k.ozetler(signer, signedContent);
             @SuppressWarnings("unchecked")
             Collection<X509CertificateHolder> matches = cms.getCertificates().getMatches(signer.getSID());
             if (matches.isEmpty()) {
-                return modified("İmzalayanın sertifikası imzada yok.");
+                return modified("İmzalayanın sertifikası imzada yok.", k);
             }
             cert = new JcaX509CertificateConverter().getCertificate(matches.iterator().next());
+            k.sertifika(cert);
             // Özet (SHA-256) + imza: imzalanan bayt aralığında tek bayt değişse burada düşer.
             // Açık anahtarla kurulur: sertifikayla kurulursa BC süre dolmuşken istisna atar, adım 3'e gelmeden MODIFIED olur.
             if (!signer.verify(new JcaSimpleSignerInfoVerifierBuilder().build(cert.getPublicKey()))) {
-                return modified("Belge imzalandıktan sonra değiştirilmiş.");
+                return modified("Belge imzalandıktan sonra değiştirilmiş.", k);
             }
             signedAt = signingTime(signer, signature);
         } catch (Exception e) {
-            return modified("Belge imzalandıktan sonra değiştirilmiş.");
+            return modified("Belge imzalandıktan sonra değiştirilmiş.", k);
         }
         String signerName = Certificates.commonName(cert);
 
         // 3. İmzalayana güvenilir mi?
         X509Certificate root = ca.rootCertificate();
+        k.root = Certificates.commonName(root);
         try {
             if (!cert.getIssuerX500Principal().equals(root.getSubjectX500Principal())) {
                 throw new GeneralSecurityException("başka bir kökten");
@@ -150,16 +162,18 @@ class PadesSignature implements PdfSigner, PdfVerifier {
             }
         } catch (GeneralSecurityException e) {
             return new VerificationResult(Verdict.UNTRUSTED, signerName, signedAt,
-                    "İmza sağlam ama imzalayanın sertifikası tanınan kök CA'ya bağlanmıyor.");
+                    "İmza sağlam ama imzalayanın sertifikası tanınan kök CA'ya bağlanmıyor.", k.evidence());
         }
 
         // 4. Sertifika iptal edilmiş mi?
-        if (ca.currentCrl().isRevoked(cert)) {
+        X509CRL crl = ca.currentCrl();
+        k.crl(crl);
+        if (crl.isRevoked(cert)) {
             return new VerificationResult(Verdict.REVOKED, signerName, signedAt,
-                    "İmzalayan kurumun sertifikası iptal edilmiş.");
+                    "İmzalayan kurumun sertifikası iptal edilmiş.", k.evidence());
         }
         return new VerificationResult(Verdict.VALID, signerName, signedAt,
-                "Belge değiştirilmemiş ve tanınan bir kurum tarafından imzalanmış.");
+                "Belge değiştirilmemiş ve tanınan bir kurum tarafından imzalanmış.", k.evidence());
     }
 
     /** CMS'teki imzalı signing-time; yoksa PDF imza sözlüğündeki /M (K8: zaman damgası değil). */
@@ -172,7 +186,65 @@ class PadesSignature implements PdfSigner, PdfVerifier {
         return signature.getSignDate() == null ? null : signature.getSignDate().toInstant();
     }
 
-    private static VerificationResult modified(String detail) {
-        return new VerificationResult(Verdict.MODIFIED, null, null, detail);
+    private static VerificationResult modified(String detail, Kanit k) {
+        return new VerificationResult(Verdict.MODIFIED, null, null, detail, k.evidence());
+    }
+
+    /** Kontroller ilerledikçe doldurulan kanıt; ilk başarısızlıkta o ana kadar toplanan kısım döner. */
+    private static final class Kanit {
+        private final long fileSize;
+        private final List<Long> byteRange;
+        private String digestAlgorithm, signedDigest, actualDigest, signatureAlgorithm, key;
+        private String subject, issuer, serial, root;
+        private Instant notBefore, notAfter, crlIssued, crlNext;
+
+        Kanit(long fileSize, int[] range) {
+            this.fileSize = fileSize;
+            this.byteRange = range == null ? null : Arrays.stream(range).mapToObj(Long::valueOf).toList();
+        }
+
+        void ozetler(SignerInformation signer, byte[] signedContent) throws GeneralSecurityException {
+            // Sistem yalnız SHA-256 kullanır (cms()); farklı bir özet algoritması gelirse adı OID olarak gösterilir.
+            String oid = signer.getDigestAlgOID();
+            boolean sha256 = "2.16.840.1.101.3.4.2.1".equals(oid);
+            digestAlgorithm = sha256 ? "SHA-256" : oid;
+            AttributeTable attrs = signer.getSignedAttributes();
+            Attribute md = attrs == null ? null : attrs.get(CMSAttributes.messageDigest);
+            if (md != null) {
+                signedDigest = HexFormat.of().formatHex(
+                        ASN1OctetString.getInstance(md.getAttrValues().getObjectAt(0)).getOctets());
+            }
+            if (sha256) {
+                actualDigest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(signedContent));
+            }
+        }
+
+        void sertifika(X509Certificate cert) {
+            PublicKey pk = cert.getPublicKey();
+            if (pk instanceof RSAPublicKey rsa) {
+                key = "RSA " + rsa.getModulus().bitLength() + " bit";
+                signatureAlgorithm = "SHA256withRSA";
+            } else if (pk instanceof ECPublicKey ec) {
+                key = "EC P-" + ec.getParams().getCurve().getField().getFieldSize();
+                signatureAlgorithm = "SHA256withECDSA";
+            } else {
+                key = pk.getAlgorithm();
+            }
+            subject = Certificates.commonName(cert);
+            issuer = cert.getIssuerX500Principal().getName();
+            serial = cert.getSerialNumber().toString(16).toUpperCase();
+            notBefore = cert.getNotBefore().toInstant();
+            notAfter = cert.getNotAfter().toInstant();
+        }
+
+        void crl(X509CRL crl) {
+            crlIssued = crl.getThisUpdate().toInstant();
+            crlNext = crl.getNextUpdate() == null ? null : crl.getNextUpdate().toInstant();
+        }
+
+        Evidence evidence() {
+            return new Evidence(fileSize, byteRange, digestAlgorithm, signedDigest, actualDigest, signatureAlgorithm,
+                    key, subject, issuer, serial, notBefore, notAfter, root, crlIssued, crlNext);
+        }
     }
 }
