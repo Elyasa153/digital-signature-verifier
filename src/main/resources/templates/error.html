@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="tr" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${status == 404} ? 'Sayfa bulunamadı · TrustLayer' : 'Hata · TrustLayer'">Hata · TrustLayer</title>
+    <link rel="stylesheet" th:href="@{/style.css}">
+</head>
+<body>
+<header th:replace="~{ortak :: ust('')}"></header>
+<main class="hata-sayfasi">
+    <svg class="muhur-baski" data-guilloche="muhur" data-hal="imzasiz" aria-hidden="true"></svg>
+    <p class="hata-kodu" th:text="${status} ?: 'Hata'">Hata</p>
+    <h1 th:text="${status == 404} ? 'Bu sayfa basılmamış' : 'Bir şeyler ters gitti'">Bir şeyler ters gitti</h1>
+    <p class="giris" th:if="${status == 404}">Aradığınız adres TrustLayer'da yok. Bir belgeyi doğrulamak istiyorsanız
+        PDF'i doğrulama sayfasına yükleyin.</p>
+    <p class="giris" th:unless="${status == 404}">İsteğiniz tamamlanamadı. Sayfayı yenileyin; sorun sürerse sistem
+        yöneticisine başvurun.</p>
+    <div class="ana-eylem">
+        <a class="dugme" th:href="@{/dogrula}">Belge doğrula</a>
+        <a class="dugme bos" th:href="@{/}">Ana sayfa</a>
+    </div>
+</main>
+<footer th:replace="~{ortak :: alt}"></footer>
+</body>
+</html>

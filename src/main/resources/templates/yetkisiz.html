@@ -19,8 +19,8 @@
     <p th:if="${anaSayfa}">
         <a th:href="@{${anaSayfa}}" th:text="${anaSayfa == '/yonetim'} ? 'CA yönetimine dön' : 'Kurum paneline dön'"></a>
     </p>
-    <form method="post" th:action="@{/logout}">
-        <button type="submit" style="background: var(--soluk);">Oturumu kapatıp başka hesapla gir</button>
+    <form class="cikis" method="post" th:action="@{/logout}">
+        <button type="submit" class="ikincil">Oturumu kapatıp başka hesapla gir</button>
     </form>
 </main>
 <footer th:replace="~{ortak :: alt}"></footer>

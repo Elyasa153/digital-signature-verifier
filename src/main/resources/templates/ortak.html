@@ -5,9 +5,14 @@
 <header th:fragment="ust(aktif)">
     <div class="ic">
         <a class="logo" th:href="@{/}">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/>
-                <path d="m8.5 12 2.5 2.5 4.5-5"/>
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true">
+                <ellipse cx="16" cy="16" rx="14" ry="6"/>
+                <ellipse cx="16" cy="16" rx="14" ry="6" transform="rotate(30 16 16)"/>
+                <ellipse cx="16" cy="16" rx="14" ry="6" transform="rotate(60 16 16)"/>
+                <ellipse cx="16" cy="16" rx="14" ry="6" transform="rotate(90 16 16)"/>
+                <ellipse cx="16" cy="16" rx="14" ry="6" transform="rotate(120 16 16)"/>
+                <ellipse cx="16" cy="16" rx="14" ry="6" transform="rotate(150 16 16)"/>
+                <circle cx="16" cy="16" r="3.2" stroke-width="1.6"/>
             </svg>
             TrustLayer
         </a>
@@ -18,8 +23,13 @@
             <a th:href="@{/basvuru}" th:classappend="${aktif == 'basvuru'} ? 'aktif'">Kurum başvurusu</a>
         </nav>
     </div>
+    <svg class="serit" data-guilloche="serit" aria-hidden="true"></svg>
 </header>
 
-<footer th:fragment="alt">TrustLayer · BMÜ-401 Dijital İmza Projesi</footer>
+<footer th:fragment="alt">
+    <div class="mikro" aria-hidden="true"></div>
+    <p>TrustLayer · BMÜ-401 Dijital İmza Projesi</p>
+    <script th:src="@{/baski.js}" defer></script>
+</footer>
 </body>
 </html>

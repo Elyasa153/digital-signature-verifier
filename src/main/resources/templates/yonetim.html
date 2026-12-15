@@ -16,6 +16,7 @@
     <p class="hata" th:if="${hata}" th:text="${hata}"></p>
     <p class="uyari" th:if="${bilgi}" th:text="${bilgi}"></p>
     <div class="uyari" th:if="${yeniParola}">
+        <span class="ik ik-unlem" aria-hidden="true"></span>
         <span>
             <strong th:text="${yeniHesap}"></strong> onaylandı ve sertifikası verildi. Operatör parolası:
             <code th:text="${yeniParola}"></code>
@@ -30,10 +31,10 @@
             <thead><tr><th>Kurum</th><th>Yetkili</th><th>Durum</th><th></th></tr></thead>
             <tbody>
             <tr th:each="b : ${basvurular}" th:attr="data-durum=${b.status()}">
-                <td><strong th:text="${b.displayName()}"></strong><br><small th:text="${b.id() + ' · ' + b.algorithm()}"></small></td>
+                <td><strong th:text="${b.displayName()}"></strong><br><small><span class="seri" th:text="${b.id()}"></span> · <span th:text="${b.algorithm()}"></span></small></td>
                 <td th:text="${b.contactName()}"></td>
                 <td>
-                    <span th:text="${b.status()}"></span>
+                    <span class="durum" th:text="${b.status()}"></span>
                     <br><small th:text="${b.email()}"></small>
                     <br th:if="${!#strings.isEmpty(b.note())}"><small th:text="${b.note()}"></small>
                 </td>
@@ -60,9 +61,9 @@
             <thead><tr><th>Kurum</th><th>Algoritma</th><th>Sertifika</th><th></th></tr></thead>
             <tbody>
             <tr th:each="k : ${kurumlar}">
-                <td><strong th:text="${k.kurum().displayName()}"></strong><br><small th:text="${k.kurum().id()}"></small></td>
+                <td><strong th:text="${k.kurum().displayName()}"></strong><br><small class="seri" th:text="${k.kurum().id()}"></small></td>
                 <td th:text="${k.kurum().algorithm()}"></td>
-                <td th:text="${k.iptal()} ? 'İptal edildi' : 'Geçerli'"></td>
+                <td><span class="durum" th:classappend="${k.iptal()} ? 'iptal' : 'gecerli'" th:text="${k.iptal()} ? 'İptal edildi' : 'Geçerli'"></span></td>
                 <td class="eylem">
                     <form th:unless="${k.iptal()}" method="post" th:action="@{/yonetim/iptal}">
                         <input type="hidden" name="kod" th:value="${k.kurum().id()}">
@@ -92,7 +93,7 @@
         </table>
     </div>
 
-    <form method="post" th:action="@{/logout}">
+    <form class="cikis" method="post" th:action="@{/logout}">
         <button type="submit" class="ikincil">Oturumu kapat</button>
     </form>
 </main>

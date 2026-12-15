@@ -19,13 +19,12 @@
         <li>3 · İndir</li>
     </ol>
 
-    <p class="uyari" th:if="${bilgi}" th:text="${bilgi}"></p>
+    <p class="uyari" th:if="${bilgi}"><span class="ik ik-tamam" aria-hidden="true"></span><span th:text="${bilgi}"></span></p>
     <p class="uyari" th:if="${kurumId != null and #lists.isEmpty(secenekler)}">
         Bu kurum için henüz belge şablonu tanımlanmamış.
     </p>
-    <p class="giris" th:if="${kurumId}"><a th:href="@{/panel/sablon}">+ Yeni belge türü yükle</a></p>
-
-    <form method="post" th:action="@{/panel}" th:unless="${#lists.isEmpty(secenekler)}">
+    <div class="panel-duzen" th:unless="${#lists.isEmpty(secenekler)}">
+    <form class="kutu" method="post" th:action="@{/panel}">
         <label>Belge türü
             <select name="belge">
                 <option th:each="s : ${secenekler}"
@@ -40,9 +39,29 @@
         </label>
         <button type="submit">İmzalı belgeyi üret ve indir</button>
     </form>
+    <figure class="onizleme" aria-hidden="true">
+        <div class="not kucuk">
+            <svg class="zemin" data-guilloche="zemin"></svg>
+            <span class="hologram"></span>
+            <div class="ic">
+                <div>
+                    <span class="kurum" th:text="${kurumId}"></span>
+                    <span class="tur onizleme-ad"></span>
+                </div>
+                <div class="satirlar"><i></i><i></i><i></i></div>
+                <div class="alt-bant">
+                    <span class="qr"></span>
+                    <svg class="muhur-baski" data-guilloche="muhur" data-hal="gecerli"></svg>
+                </div>
+            </div>
+        </div>
+        <figcaption>Üretilecek belge: kurum anahtarıyla imzalanır, QR doğrulama sayfasını açar.</figcaption>
+    </figure>
+    </div>
+    <p class="ek-baglanti" th:if="${kurumId}"><a th:href="@{/panel/sablon}">Yeni belge türü yükle</a></p>
 
-    <form method="post" th:action="@{/logout}">
-        <button type="submit" style="background: var(--soluk);">Oturumu kapat</button>
+    <form class="cikis" method="post" th:action="@{/logout}">
+        <button type="submit" class="ikincil">Oturumu kapat</button>
     </form>
 
     <p class="hata" th:if="${hata}" th:text="${hata}"></p>
@@ -54,6 +73,8 @@
     const ipucuGoster = () => {
         if (tur && tur.selectedOptions.length > 0) {
             ipucu.textContent = tur.selectedOptions[0].dataset.ipucu;
+            const ad = document.querySelector('.onizleme-ad');
+            if (ad) ad.textContent = tur.selectedOptions[0].textContent.trim();
         }
     };
     if (tur) {
