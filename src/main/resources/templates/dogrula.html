@@ -66,6 +66,73 @@
             <dt>İmza zamanı</dt>
             <dd th:text="${sonuc.signedAt() != null} ? ${#temporals.format(sonuc.signedAt(), 'dd.MM.yyyy HH:mm', 'Europe/Istanbul')} : '-'"></dd>
         </dl>
+        <details class="kanit" th:if="${sonuc.evidence()}" th:with="e=${sonuc.evidence()}">
+            <summary>
+                <span class="kanit-baslik">Kanıt</span>
+                <span class="kanit-alt">Kararın dayandığı veriler: baytlar, özet, sertifika zinciri, iptal listesi</span>
+            </summary>
+
+            <section class="kanit-bolum" th:if="${e.hasByteRange()}">
+                <h3>İmzanın kapsadığı baytlar</h3>
+                <p>İmza dosyanın tamamını kapsar; yalnız imzanın kendisinin yazıldığı boşluk (<code>/Contents</code>) hariçtir.
+                    Kapsanan baytlarda tek bir değişiklik özeti bozar.</p>
+                <div class="bayt-serit" role="img"
+                     th:attr="aria-label=${'Dosya ' + e.fileSize() + ' bayt; imza boşluğu ' + e.gapLength() + ' bayt'}">
+                    <span class="imzali" th:style="'width:' + ${e.gapStartPercent()} + '%'"></span>
+                    <span class="bosluk" th:style="'width:' + ${e.gapPercent()} + '%'"></span>
+                    <span class="imzali dolgu"></span>
+                    <span class="kuyruk" th:if="${e.uncoveredTail() > 0}"
+                          th:style="'width:' + ${100.0 * e.uncoveredTail() / e.fileSize()} + '%'"></span>
+                </div>
+                <ul class="bayt-lejant">
+                    <li><i class="imzali"></i><span th:text="${'İmzalı: 0–' + e.byteRange().get(1) + ' ve ' + e.byteRange().get(2) + '–' + (e.byteRange().get(2) + e.byteRange().get(3))}"></span></li>
+                    <li><i class="bosluk"></i><span th:text="${'İmza boşluğu: ' + e.gapLength() + ' bayt'}"></span></li>
+                    <li th:if="${e.uncoveredTail() > 0}"><i class="kuyruk"></i><span th:text="${'İmzadan sonra eklenmiş: ' + e.uncoveredTail() + ' bayt'}"></span></li>
+                    <li class="toplam" th:text="${'Dosya: ' + e.fileSize() + ' bayt'}"></li>
+                </ul>
+            </section>
+
+            <section class="kanit-bolum" th:if="${e.signedDigest()}">
+                <h3 th:text="${'Belge özeti (' + e.digestAlgorithm() + ')'}">Belge özeti</h3>
+                <p>İmza atılırken belgenin özeti imzanın içine yazılır. Doğrulamada aynı baytlardan özet yeniden hesaplanır.</p>
+                <dl class="ozetler" th:classappend="${e.digestsMatch()} ? 'eslesti' : 'ayristi'">
+                    <dt>İmzaya kayıtlı</dt>
+                    <dd class="hex" th:text="${e.signedDigest()}"></dd>
+                    <dt>Dosyadan hesaplanan</dt>
+                    <dd class="hex" th:text="${e.actualDigest()} ?: '-'"></dd>
+                </dl>
+                <p class="ozet-karar" th:text="${e.digestsMatch()} ? 'Özetler aynı: imzalı baytlar değişmemiş.' : 'Özetler farklı: imzalı baytlardan en az biri değişmiş.'"></p>
+            </section>
+
+            <section class="kanit-bolum" th:if="${e.subject()}">
+                <h3>Sertifika zinciri</h3>
+                <ol class="zincir">
+                    <li th:if="${e.root()}">
+                        <b>Kök sertifika</b>
+                        <span th:text="${e.root()}"></span>
+                        <small>Sistemin güvendiği tek kök; doğrulayıcı yalnız buna güvenir.</small>
+                    </li>
+                    <li>
+                        <b>Kurum sertifikası</b>
+                        <span th:text="${e.subject()}"></span>
+                        <small th:text="${e.key() + ' · ' + e.signatureAlgorithm()}"></small>
+                        <small>Seri no <span class="seri" th:text="${e.serial()}"></span></small>
+                        <small th:text="${'Geçerli: ' + #temporals.format(e.notBefore(), 'dd.MM.yyyy', 'Europe/Istanbul') + ' – ' + #temporals.format(e.notAfter(), 'dd.MM.yyyy', 'Europe/Istanbul')}"></small>
+                    </li>
+                </ol>
+            </section>
+
+            <section class="kanit-bolum" th:if="${e.crlIssued()}">
+                <h3>İptal listesi (CRL)</h3>
+                <p>
+                    Kurum sertifikası, CA'nın
+                    <span th:text="${#temporals.format(e.crlIssued(), 'dd.MM.yyyy HH:mm', 'Europe/Istanbul')}"></span>
+                    tarihli iptal listesinde arandı.
+                    <span th:if="${e.crlNext()}" th:text="${'Sonraki liste: ' + #temporals.format(e.crlNext(), 'dd.MM.yyyy HH:mm', 'Europe/Istanbul') + '.'}"></span>
+                    <a th:href="@{/crl}">Listeyi indir</a>
+                </p>
+            </section>
+        </details>
     </section>
 </main>
 <footer th:replace="~{ortak :: alt}"></footer>

@@ -94,6 +94,18 @@ class PadesSignatureTest {
         assertEquals(Verdict.VALID, r.verdict(), r.detail());
         assertEquals("Kurum " + algorithm, r.signer());
         assertNotNull(r.signedAt());
+        Evidence e = r.evidence();
+        assertNotNull(e, "kanıt yok");
+        assertEquals(signed.length, e.fileSize());
+        assertTrue(e.hasByteRange());
+        assertEquals(0, e.uncoveredTail());
+        assertEquals("SHA-256", e.digestAlgorithm());
+        assertEquals(64, e.signedDigest().length());
+        assertTrue(e.digestsMatch(), "imzalı özet ile hesaplanan özet aynı olmalı");
+        assertNotNull(e.key());
+        assertNotNull(e.serial());
+        assertNotNull(e.root());
+        assertNotNull(e.crlIssued());
         try (PDDocument doc = Loader.loadPDF(signed)) {
             PDSignature sig = doc.getSignatureDictionaries().get(0);
             assertEquals(PDSignature.SUBFILTER_ETSI_CADES_DETACHED.getName(), sig.getSubFilter());
@@ -133,6 +145,12 @@ class PadesSignatureTest {
 
         VerificationResult r = verifier.verify(tampered);
         assertEquals(Verdict.MODIFIED, r.verdict(), r.detail());
+        // Kanıt: imzaya kayıtlı özet ile dosyanın şimdiki özeti ayrışır.
+        Evidence e = r.evidence();
+        assertNotNull(e);
+        assertEquals(64, e.signedDigest().length());
+        assertEquals(64, e.actualDigest().length());
+        assertTrue(!e.digestsMatch(), "değiştirilmiş belgede özetler farklı olmalı");
     }
 
     /** TS-08B: imzadan sonra dosyanın sonuna veri eklenirse MODIFIED (ByteRange kapsamı). */
