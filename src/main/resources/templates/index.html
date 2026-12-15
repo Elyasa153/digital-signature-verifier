@@ -20,42 +20,71 @@
                 <a class="dugme bos" th:href="@{/basvuru}">Kurum başvurusu</a>
             </div>
         </div>
-        <div class="ana-belge" aria-hidden="true">
-            <div class="ust">Örnek Üniversite</div>
-            <strong>Transkript</strong>
-            <i class="o"></i><i></i><i class="k"></i><i class="o"></i><i class="k"></i>
-            <span class="qr"></span>
-            <span class="ana-muhur"><b>✓</b>İMZALI</span>
-        </div>
+        <figure class="ana-gorsel">
+            <div class="not uv" tabindex="0" role="img"
+                 aria-label="Örnek imzalı belge: Örnek Üniversite transkripti. Üzerine gelince gizli imza işareti görünür.">
+                <svg class="zemin" data-guilloche="zemin" aria-hidden="true"></svg>
+                <span class="hologram" aria-hidden="true"></span>
+                <span class="seri ust" aria-hidden="true">TL 2026 004817</span>
+                <span class="seri alt" aria-hidden="true">TL 2026 004817</span>
+                <div class="ic" aria-hidden="true">
+                    <div>
+                        <span class="kurum">Örnek Üniversite</span>
+                        <span class="tur">Transkript</span>
+                    </div>
+                    <div class="satirlar"><i></i><i></i><i></i><i></i></div>
+                    <div class="alt-bant">
+                        <span class="qr"></span>
+                        <svg class="muhur-baski" data-guilloche="muhur" data-hal="gecerli"></svg>
+                    </div>
+                </div>
+                <div class="mikro" aria-hidden="true"></div>
+                <div class="uv-katman" aria-hidden="true">
+                    <b>PAdES İMZASI</b>
+                    <span>TrustLayer kök sertifikasına bağlı</span>
+                </div>
+            </div>
+            <figcaption class="not-alti"><span class="ik ik-lamba" aria-hidden="true"></span>
+                İmleci belgede gezdirin: imza gözle görünmez, doğrulama sayfası onu okur.</figcaption>
+        </figure>
     </section>
-
-    <ol class="ana-adimlar">
-        <li>
-            <h2>Kurum üretir</h2>
-            <p>Kurum, kendi şablonu ve kayıtlarıyla belgeyi panelden üretir.</p>
-        </li>
-        <li>
-            <h2>Sistem imzalar</h2>
-            <p>Belge, kuruma ait sertifikayla PAdES imzası taşır; üzerine doğrulama QR kodu basılır.</p>
-        </li>
-        <li>
-            <h2>Herkes doğrular</h2>
-            <p>Belgeyi alan kişi PDF'i yükler; bütünlük, imzalayan ve sertifika durumu tek ekranda görünür.</p>
-        </li>
-    </ol>
 
     <section>
         <h2>Doğrulama size ne söyler</h2>
         <ul class="ana-sonuclar">
-            <li><i class="gecerli">✓</i>Belge geçerli</li>
-            <li><i class="gecersiz">✕</i>İmzadan sonra değiştirilmiş</li>
-            <li><i class="dikkat">!</i>İmzalayan tanınmıyor</li>
-            <li><i class="dikkat">!</i>Sertifika iptal edilmiş</li>
-            <li><i class="gecersiz">✕</i>Elektronik imza yok</li>
+            <li class="gecerli"><svg class="muhur-baski" data-guilloche="muhur" data-hal="gecerli" aria-hidden="true"></svg>
+                <span>Belge geçerli<small>Desen bütün: imza sağlam, kurum tanınıyor.</small></span></li>
+            <li><svg class="muhur-baski" data-guilloche="muhur" data-hal="degismis" aria-hidden="true"></svg>
+                <span>İmzadan sonra değiştirilmiş<small>Tek bayt değişse desen kırılır.</small></span></li>
+            <li class="dikkat"><svg class="muhur-baski" data-guilloche="muhur" data-hal="tanimsiz" aria-hidden="true"></svg>
+                <span>İmzalayan tanınmıyor<small>İmza var ama kök sertifikaya bağlı değil.</small></span></li>
+            <li class="dikkat"><svg class="muhur-baski" data-guilloche="muhur" data-hal="iptal" aria-hidden="true"></svg>
+                <span>Sertifika iptal edilmiş<small>Kurum sertifikası iptal listesinde.</small></span></li>
+            <li><svg class="muhur-baski" data-guilloche="muhur" data-hal="imzasiz" aria-hidden="true"></svg>
+                <span>Elektronik imza yok<small>Boş kâğıt: doğrulanacak imza bulunmadı.</small></span></li>
         </ul>
     </section>
 
+    <section>
+        <h2>Belge üç adımda yol alır</h2>
+        <ol class="ana-adimlar">
+            <li>
+                <h3>Kurum üretir</h3>
+                <p>Kurum, kendi şablonu ve kayıtlarıyla belgeyi panelden üretir.</p>
+            </li>
+            <li>
+                <h3>Sistem imzalar</h3>
+                <p>Belge, kuruma ait sertifikayla PAdES imzası taşır; üzerine doğrulama QR kodu basılır.</p>
+            </li>
+            <li>
+                <h3>Herkes doğrular</h3>
+                <p>Belgeyi alan kişi PDF'i yükler; bütünlük, imzalayan ve sertifika durumu tek ekranda görünür.</p>
+            </li>
+        </ol>
+    </section>
+
     <section class="ana-kurum">
+        <svg class="zemin" data-guilloche="zemin" aria-hidden="true"></svg>
         <div>
             <h2>Belge veren bir kurum musunuz?</h2>
             <p>Başvurun; onaylandığınızda kurumunuza sertifika verilir ve kendi belge şablonlarınızı yükleyebilirsiniz.</p>

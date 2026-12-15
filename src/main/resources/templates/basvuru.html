@@ -12,16 +12,19 @@
     <h1>Kurum Başvurusu</h1>
     <p class="giris">Belge imzalamak için kurum sertifikası başvurusu. Başvuru kurumsal e-postanızla doğrulanır,
         ardından CA yöneticisi inceleyip onaylar.</p>
-    <ol class="adimlar">
-        <li>1 · Başvuru</li>
-        <li>2 · E-posta doğrulama</li>
-        <li>3 · Yönetici onayı</li>
+    <ol class="adimlar canli-adim"
+        th:with="adim=${onayBekliyor != null} ? 3 : ((${basvuru != null or kodBekleyen != null}) ? 2 : 1)">
+        <li th:classappend="${adim == 1} ? 'simdi' : 'bitti'" th:attr="aria-current=${adim == 1} ? 'step'">1 · Başvuru</li>
+        <li th:classappend="${adim == 2} ? 'simdi' : (${adim > 2} ? 'bitti')" th:attr="aria-current=${adim == 2} ? 'step'">2 · E-posta doğrulama</li>
+        <li th:classappend="${adim == 3} ? 'simdi'" th:attr="aria-current=${adim == 3} ? 'step'">3 · Yönetici onayı</li>
     </ol>
 
     <p class="hata" th:if="${hata}" th:text="${hata}"></p>
 
-    <div th:if="${onayBekliyor}" class="kart gecerli">
+    <div th:if="${onayBekliyor}" class="kart dikkat">
+        <div class="mikro" aria-hidden="true"></div>
         <div class="bas">
+            <svg class="muhur-baski" data-guilloche="muhur" data-hal="tanimsiz" aria-hidden="true"></svg>
             <div>
                 <h2>E-posta doğrulandı</h2>
                 <p><strong th:text="${onayBekliyor.displayName()}"></strong> başvurusu CA yöneticisinin onayını bekliyor.
@@ -30,8 +33,9 @@
         </div>
     </div>
 
-    <form th:if="${basvuru != null or kodBekleyen != null}" method="post" th:action="@{/basvuru/kod}">
+    <form class="kutu" th:if="${basvuru != null or kodBekleyen != null}" method="post" th:action="@{/basvuru/kod}">
         <p class="uyari" th:if="${basvuru}">
+            <span class="ik ik-unlem" aria-hidden="true"></span>
             <span>
                 Doğrulama kodu <strong th:text="${basvuru.email()}"></strong> adresine gönderildi (15 dakika geçerli).
                 <small>Demo: e-posta sunucusu yok, kod sunucu günlüğüne yazılır.</small>
@@ -39,12 +43,12 @@
         </p>
         <input type="hidden" name="kod" th:value="${basvuru != null ? basvuru.id() : kodBekleyen}">
         <label>Doğrulama kodu
-            <input name="dogrulamaKodu" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required>
+            <input class="kod-girdi" name="dogrulamaKodu" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required>
         </label>
         <button type="submit">Kodu doğrula</button>
     </form>
 
-    <form th:if="${basvuru == null and kodBekleyen == null and onayBekliyor == null}" method="post" th:action="@{/basvuru}">
+    <form class="kutu" th:if="${basvuru == null and kodBekleyen == null and onayBekliyor == null}" method="post" th:action="@{/basvuru}">
         <label>Kurum adı
             <input name="ad" required maxlength="100" th:value="${girdi?.ad()}" placeholder="ör. Örnek Belediyesi">
         </label>

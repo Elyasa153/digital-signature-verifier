@@ -13,7 +13,7 @@
     <p class="giris">PDF'i yükleyin: değiştirilmiş mi, kim imzalamış, imzalayana güvenilir mi görün. Dosya saklanmaz.</p>
 
     <div class="uyari" th:if="${belge}">
-        <span aria-hidden="true">⚠️</span>
+        <span class="ik ik-qr" aria-hidden="true"></span>
         <div>
             QR kod belgeyi doğrulamaz, yalnızca bu sayfaya yönlendirir. Karar, yüklediğiniz PDF'teki imzadan verilir.
             <small>Belge no: <span th:text="${belge}"></span></small>
@@ -22,6 +22,7 @@
 
     <form method="post" enctype="multipart/form-data" th:action="@{/dogrula}">
         <label class="birak">
+            <span class="ik ik-belge" aria-hidden="true"></span>
             <strong>PDF'i buraya bırakın</strong>
             <span>ya da tıklayıp seçin</span>
             <span class="dosya" hidden></span>
@@ -35,8 +36,10 @@
     <!-- Kontroller Verdict sırasıyla yapılır; ilk başarısız olan sonucu belirler, sonrakiler hiç çalışmaz. -->
     <section th:if="${sonuc}" class="kart" th:with="v=${sonuc.verdict().name()}, r=${sonuc.verdict().ordinal()}"
              th:classappend="${v == 'VALID'} ? 'gecerli' : (${v == 'REVOKED' or v == 'UNTRUSTED'} ? 'dikkat' : 'gecersiz')">
+        <div class="mikro" aria-hidden="true"></div>
         <div class="bas">
-            <div class="muhur" aria-hidden="true" th:text="${v == 'VALID'} ? '✓' : (${v == 'MODIFIED' or v == 'UNSIGNED'} ? '✕' : '!')"></div>
+            <svg class="muhur-baski canli" data-guilloche="muhur" aria-hidden="true"
+                 th:attr="data-hal=${v == 'VALID'} ? 'gecerli' : (${v == 'MODIFIED'} ? 'degismis' : (${v == 'UNTRUSTED'} ? 'tanimsiz' : (${v == 'REVOKED'} ? 'iptal' : 'imzasiz')))"></svg>
             <div>
                 <h2 th:switch="${v}">
                     <span th:case="'VALID'">Belge geçerli</span>
@@ -52,7 +55,7 @@
             <li th:each="k, s : ${ {'Elektronik imza var', 'İmzadan sonra değiştirilmemiş', 'İmzalayan TrustLayer kök sertifikasına bağlı', 'Sertifika iptal edilmemiş'} }"
                 th:with="d=${s.index < r} ? 'gecti' : (${s.index == r} ? 'kaldi' : 'atlandi')"
                 th:attr="data-sonuc=${d}">
-                <i aria-hidden="true" th:text="${d == 'gecti'} ? '✓' : (${d == 'kaldi'} ? '✕' : '–')"></i>
+                <i aria-hidden="true"><span class="ik" th:classappend="${d == 'gecti'} ? 'ik-tamam' : (${d == 'kaldi'} ? 'ik-carpi' : 'ik-cizgi')"></span></i>
                 <span th:text="${k}"></span>
                 <span class="gizli" th:text="${d == 'gecti'} ? '(geçti)' : (${d == 'kaldi'} ? '(başarısız)' : '(kontrol edilmedi)')"></span>
             </li>

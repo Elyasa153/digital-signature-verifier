@@ -13,9 +13,9 @@
     <p class="giris">Belge üretim paneline erişmek için kurum hesabınızla giriş yapın.</p>
 
     <p class="hata" th:if="${param.error}">Kurum kullanıcı adı veya parola hatalı.</p>
-    <p class="uyari" th:if="${param.cikis}">Oturumunuz güvenli bir şekilde kapatıldı.</p>
+    <p class="uyari" th:if="${param.cikis}"><span class="ik ik-tamam" aria-hidden="true"></span>Oturumunuz güvenli bir şekilde kapatıldı.</p>
 
-    <form method="post" th:action="@{/login}">
+    <form class="kutu" method="post" th:action="@{/login}">
         <label>Kurum kimliği
             <input name="username" placeholder="ör. ornek-universite veya ornek-hastane" required autofocus>
         </label>
@@ -24,6 +24,7 @@
         </label>
         <button type="submit">Giriş yap</button>
     </form>
+    <p class="alt-not">Kurumunuzun hesabı yok mu? <a th:href="@{/basvuru}">Kurum başvurusu yapın</a></p>
 </main>
 <footer th:replace="~{ortak :: alt}"></footer>
 </body>

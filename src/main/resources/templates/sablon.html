@@ -11,8 +11,8 @@
 <main>
     <h1>Belge Şablonu Yükle</h1>
     <p class="giris">Kurumunuzun yeni bir belge türünü ekleyin: şablon (JSON) ve kayıtlar (CSV). Kaydetmeden önce
-        her kayıt denenir; eksik alan ya da sayfaya sığmayan belge varsa kaydedilmez.
-        <a th:href="@{/panel}">Panele dön</a></p>
+        her kayıt denenir; eksik alan ya da sayfaya sığmayan belge varsa kaydedilmez.</p>
+    <p class="ek-baglanti geri"><a th:href="@{/panel}">Panele dön</a></p>
 
     <p class="hata" th:if="${hata}" th:text="${hata}"></p>
 
