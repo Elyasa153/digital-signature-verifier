@@ -1,6 +1,7 @@
 package com.trustlayer.dsv.web;
 
 import java.security.Principal;
+import java.security.cert.CRLReason;
 import java.util.List;
 
 import org.springframework.stereotype.Controller;
@@ -10,6 +11,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import com.trustlayer.dsv.ca.IptalSebebi;
 import com.trustlayer.dsv.institution.Institution;
 import com.trustlayer.dsv.institution.InstitutionRegistry;
 import com.trustlayer.dsv.ra.AuditLog;
@@ -21,6 +23,12 @@ class YonetimController {
 
     record KurumSatiri(Institution kurum, boolean iptal) {
     }
+
+    record SebepSecenegi(String kod, String etiket) {
+    }
+
+    private static final List<SebepSecenegi> SEBEPLER = IptalSebebi.SECENEKLER.stream()
+            .map(r -> new SebepSecenegi(r.name(), IptalSebebi.etiket(r))).toList();
 
     private final RegistrationAuthority ra;
     private final InstitutionRegistry registry;
@@ -42,6 +50,7 @@ class YonetimController {
                 .map(i -> new KurumSatiri(i, ra.isRevoked(i.id()))).toList();
         model.addAttribute("kurumlar", kurumlar);
         model.addAttribute("denetim", audit.recent(30));
+        model.addAttribute("iptalSebepleri", SEBEPLER);
         return "yonetim";
     }
 
@@ -71,10 +80,11 @@ class YonetimController {
     }
 
     @PostMapping("/yonetim/iptal")
-    String revoke(@RequestParam String kod, @RequestParam(defaultValue = "") String gerekce, Principal admin,
-            RedirectAttributes flash) {
+    String revoke(@RequestParam String kod, @RequestParam String sebep, @RequestParam(defaultValue = "") String gerekce,
+            Principal admin, RedirectAttributes flash) {
         try {
-            ra.revoke(kod, admin.getName(), gerekce);
+            // valueOf bilinmeyen adda IllegalArgumentException atar; RA ayrıca yalnız formdaki sebepleri kabul eder.
+            ra.revoke(kod, admin.getName(), CRLReason.valueOf(sebep), gerekce);
             flash.addFlashAttribute("bilgi", "Sertifika iptal edildi: " + kod
                     + ". Bu kurumun imzaladığı bütün belgeler artık doğrulamada \"iptal\" görünür.");
         } catch (IllegalArgumentException | IllegalStateException e) {

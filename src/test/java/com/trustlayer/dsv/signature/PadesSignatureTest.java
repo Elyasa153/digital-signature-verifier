@@ -16,6 +16,7 @@ import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
+import java.security.cert.CRLReason;
 import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Duration;
@@ -214,8 +215,13 @@ class PadesSignatureTest {
         byte[] signed = signer.sign(samplePdf(), identity);
         assertEquals(Verdict.VALID, verifier.verify(signed).verdict());
 
-        ca.revoke(identity.certificate().getSerialNumber());
-        assertEquals(Verdict.REVOKED, verifier.verify(signed).verdict());
+        ca.revoke(identity.certificate().getSerialNumber(), CRLReason.CESSATION_OF_OPERATION);
+        VerificationResult r = verifier.verify(signed);
+        assertEquals(Verdict.REVOKED, r.verdict());
+        // Kanıt: iptal anı ve sebebi CRL girdisinden gelir.
+        assertNotNull(r.evidence().revokedAt());
+        assertEquals("Kurum faaliyetini durdurdu", r.evidence().revocationReasonLabel());
+        assertEquals(5, r.evidence().revocationReasonCode());
     }
 
     /** Bizim kökün verdiği ama imza anında süresi dolmuş sertifika UNTRUSTED. */

@@ -208,6 +208,9 @@ main {
     flex: 1;
 }
 
+/* Tablolu yönetim sayfası metin sayfalarından geniş */
+main.genis { max-width: 1120px; }
+
 h1 {
     font-weight: 800;
     font-stretch: var(--genis);
@@ -744,6 +747,19 @@ td.eylem input, td.eylem button {
 }
 
 td.eylem input { flex: 1; min-width: 0; border-bottom-width: 1px; }
+
+td.eylem form.iptal-formu { flex-wrap: wrap; }
+
+td.eylem select {
+    padding: 7px 10px;
+    min-height: 36px;
+    font-size: .82rem;
+    width: auto;
+    flex: 1 1 100%;
+    border-bottom-width: 1px;
+}
+
+.iptal-kaydi { color: var(--gecersiz); }
 
 /* Şablon yükleme */
 

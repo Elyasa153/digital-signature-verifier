@@ -131,6 +131,13 @@
                     <span th:if="${e.crlNext()}" th:text="${'Sonraki liste: ' + #temporals.format(e.crlNext(), 'dd.MM.yyyy HH:mm', 'Europe/Istanbul') + '.'}"></span>
                     <a th:href="@{/crl}">Listeyi indir</a>
                 </p>
+                <p th:if="${e.revokedAt()}" class="iptal-kaydi">
+                    Sertifika bu listede:
+                    <strong th:text="${#temporals.format(e.revokedAt(), 'dd.MM.yyyy HH:mm', 'Europe/Istanbul')}"></strong>
+                    tarihinde iptal edilmiş. Sebep: <strong th:text="${e.revocationReasonLabel()}"></strong>
+                    <small th:text="${'(RFC 5280 sebep kodu ' + e.revocationReasonCode() + ')'}"></small>.
+                    Bu tarihten önce atılmış imzalar da artık güvenilir sayılmaz.
+                </p>
             </section>
         </details>
     </section>

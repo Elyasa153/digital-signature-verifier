@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.security.cert.CRLReason;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
@@ -27,6 +28,7 @@ import org.springframework.mail.MailException;
 import org.springframework.stereotype.Component;
 
 import com.trustlayer.dsv.ca.CertificateAuthority;
+import com.trustlayer.dsv.ca.IptalSebebi;
 import com.trustlayer.dsv.common.Algorithm;
 import com.trustlayer.dsv.institution.Institution;
 import com.trustlayer.dsv.institution.InstitutionRegistry;
@@ -163,13 +165,17 @@ public class RegistrationAuthority {
     }
 
     /** Kurum sertifikasını iptal eder; o kurumun bütün belgeleri doğrulamada REVOKED olur (UC-3). */
-    public synchronized void revoke(String institutionId, String actor, String reason) {
+    public synchronized void revoke(String institutionId, String actor, CRLReason sebep, String reason) {
+        if (!IptalSebebi.SECENEKLER.contains(sebep)) {
+            throw new IllegalArgumentException("Geçersiz iptal sebebi: " + sebep);
+        }
         X509Certificate cert = registry.signingIdentity(institutionId).certificate();
         if (ca.currentCrl().isRevoked(cert)) {
             throw new IllegalArgumentException("Sertifika zaten iptal edilmiş: " + institutionId);
         }
-        ca.revoke(cert.getSerialNumber());
-        audit.record(actor, "IPTAL", institutionId, "seri " + cert.getSerialNumber().toString(16) + ", " + trim(reason));
+        ca.revoke(cert.getSerialNumber(), sebep);
+        audit.record(actor, "IPTAL", institutionId, "seri " + cert.getSerialNumber().toString(16) + ", "
+                + IptalSebebi.etiket(sebep) + (trim(reason).isEmpty() ? "" : ", " + trim(reason)));
     }
 
     public boolean isRevoked(String institutionId) {

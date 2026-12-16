@@ -139,14 +139,22 @@ class KurumBasvuruTest {
         mvc.perform(post("/basvuru/kod").with(csrf()).param("kod", "iptal-edilecek")
                 .param("dogrulamaKodu", code(log, "iptal-edilecek")));
         mvc.perform(post("/yonetim/onay").with(csrf()).with(ADMIN).param("kod", "iptal-edilecek"));
-        mvc.perform(post("/yonetim/iptal").with(csrf()).with(ADMIN).param("kod", "iptal-edilecek").param("gerekce", "anahtar sızdı"));
+        // Formda olmayan RFC 5280 sebebi (CA'nın kendi anahtarı) reddedilir, iptal olmaz.
+        mvc.perform(post("/yonetim/iptal").with(csrf()).with(ADMIN).param("kod", "iptal-edilecek")
+                .param("sebep", "CA_COMPROMISE"));
+        assertTrue(!ra.isRevoked("iptal-edilecek"));
+        mvc.perform(post("/yonetim/iptal").with(csrf()).with(ADMIN).param("kod", "iptal-edilecek")
+                .param("sebep", "KEY_COMPROMISE").param("gerekce", "anahtar sızdı"));
 
         assertTrue(ra.isRevoked("iptal-edilecek"));
         mvc.perform(post("/panel").with(csrf()).with(user("iptal-edilecek").roles("INSTITUTION"))
                         .param("belge", "iptal-edilecek/transkript").param("kayitNo", "1"))
                 .andExpect(status().isForbidden())
                 .andExpect(content().string(containsString("sertifikası iptal edilmiş")));
-        mvc.perform(get("/yonetim").with(ADMIN)).andExpect(content().string(containsString("anahtar sızdı")));
+        mvc.perform(get("/yonetim").with(ADMIN))
+                .andExpect(content().string(containsString("anahtar sızdı")))
+                .andExpect(content().string(containsString("Gizli anahtar ele geçirildi")))
+                .andExpect(content().string(containsString(">Onaylandı<")));
     }
 
     /** Roller ayrık: yönetici belge üretemez, operatör yönetim ekranına giremez. */
