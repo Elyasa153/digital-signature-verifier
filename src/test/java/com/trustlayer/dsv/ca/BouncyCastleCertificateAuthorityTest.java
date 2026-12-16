@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.cert.CRLReason;
 import java.security.cert.X509CRL;
 import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
@@ -118,6 +119,21 @@ class BouncyCastleCertificateAuthorityTest {
 
         assertEquals(first, second);
         assertTrue(first >= before && first <= after, "iptal anı: " + first);
+    }
+
+    /** İptal sebebi CRL girdisine RFC 5280 koduyla yazılır, yeniden başlatmada korunur; sebepsiz iptal privilegeWithdrawn. */
+    @Test
+    void revocationReasonIsInCrl() throws Exception {
+        KeyPair a = ec();
+        KeyPair b = ec();
+        X509Certificate withReason = ca.issue(csr("CN=R, C=TR", a, a), "r");
+        X509Certificate withoutReason = ca.issue(csr("CN=S, C=TR", b, b), "s");
+        ca.revoke(withReason.getSerialNumber(), CRLReason.KEY_COMPROMISE);
+        ca.revoke(withoutReason.getSerialNumber());
+
+        X509CRL crl = new BouncyCastleCertificateAuthority(runtime, "test-parola", CRL_URL).currentCrl();
+        assertEquals(CRLReason.KEY_COMPROMISE, crl.getRevokedCertificate(withReason).getRevocationReason());
+        assertEquals(CRLReason.PRIVILEGE_WITHDRAWN, crl.getRevokedCertificate(withoutReason).getRevocationReason());
     }
 
     /** Kök anahtar diskte kalır: yeniden başlatınca aynı kök, aynı iptaller. */

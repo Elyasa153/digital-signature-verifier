@@ -1,6 +1,7 @@
 package com.trustlayer.dsv.ca;
 
 import java.math.BigInteger;
+import java.security.cert.CRLReason;
 import java.security.cert.X509CRL;
 import java.security.cert.X509Certificate;
 
@@ -21,8 +22,16 @@ public interface CertificateAuthority {
      */
     X509Certificate issue(PKCS10CertificationRequest csr, String institutionId);
 
-    /** Sertifikayı iptal eder; bir sonraki {@link #currentCrl()} bu seriyi içerir (FR-2). */
-    void revoke(BigInteger serialNumber);
+    /**
+     * Sertifikayı iptal eder; bir sonraki {@link #currentCrl()} bu seriyi, iptal anını ve RFC 5280 sebep kodunu
+     * içerir (FR-2).
+     */
+    void revoke(BigInteger serialNumber, CRLReason reason);
+
+    /** Sebep belirtilmeden iptal: "yetki geri alındı" (privilegeWithdrawn). */
+    default void revoke(BigInteger serialNumber) {
+        revoke(serialNumber, CRLReason.PRIVILEGE_WITHDRAWN);
+    }
 
     /** Kök CA imzalı güncel iptal listesi. */
     X509CRL currentCrl();

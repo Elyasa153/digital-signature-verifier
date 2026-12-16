@@ -5,7 +5,9 @@ import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.PublicKey;
+import java.security.cert.CRLReason;
 import java.security.cert.X509CRL;
+import java.security.cert.X509CRLEntry;
 import java.security.cert.X509Certificate;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
@@ -167,7 +169,7 @@ class PadesSignature implements PdfSigner, PdfVerifier {
 
         // 4. Sertifika iptal edilmiş mi?
         X509CRL crl = ca.currentCrl();
-        k.crl(crl);
+        k.crl(crl, cert);
         if (crl.isRevoked(cert)) {
             return new VerificationResult(Verdict.REVOKED, signerName, signedAt,
                     "İmzalayan kurumun sertifikası iptal edilmiş.", k.evidence());
@@ -196,7 +198,8 @@ class PadesSignature implements PdfSigner, PdfVerifier {
         private final List<Long> byteRange;
         private String digestAlgorithm, signedDigest, actualDigest, signatureAlgorithm, key;
         private String subject, issuer, serial, root;
-        private Instant notBefore, notAfter, crlIssued, crlNext;
+        private Instant notBefore, notAfter, crlIssued, crlNext, revokedAt;
+        private CRLReason revocationReason;
 
         Kanit(long fileSize, int[] range) {
             this.fileSize = fileSize;
@@ -237,14 +240,21 @@ class PadesSignature implements PdfSigner, PdfVerifier {
             notAfter = cert.getNotAfter().toInstant();
         }
 
-        void crl(X509CRL crl) {
+        void crl(X509CRL crl, X509Certificate cert) {
             crlIssued = crl.getThisUpdate().toInstant();
             crlNext = crl.getNextUpdate() == null ? null : crl.getNextUpdate().toInstant();
+            X509CRLEntry entry = crl.getRevokedCertificate(cert);
+            if (entry != null) {
+                revokedAt = entry.getRevocationDate().toInstant();
+                // Sebep uzantısı CRL girdisinde isteğe bağlıdır (RFC 5280 §5.3.1); yoksa "belirtilmedi".
+                revocationReason = entry.getRevocationReason() == null ? CRLReason.UNSPECIFIED : entry.getRevocationReason();
+            }
         }
 
         Evidence evidence() {
             return new Evidence(fileSize, byteRange, digestAlgorithm, signedDigest, actualDigest, signatureAlgorithm,
-                    key, subject, issuer, serial, notBefore, notAfter, root, crlIssued, crlNext);
+                    key, subject, issuer, serial, notBefore, notAfter, root, crlIssued, crlNext, revokedAt,
+                    revocationReason);
         }
     }
 }

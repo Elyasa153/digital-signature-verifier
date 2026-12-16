@@ -8,7 +8,7 @@
 </head>
 <body>
 <header th:replace="~{ortak :: ust('yonetim')}"></header>
-<main>
+<main class="genis">
     <h1>CA Yönetimi</h1>
     <p class="giris">Kurum başvurularını onaylayın ya da reddedin, kurum sertifikalarını iptal edin. Belge üretimi bu
         hesaptan yapılamaz.</p>
@@ -34,7 +34,7 @@
                 <td><strong th:text="${b.displayName()}"></strong><br><small><span class="seri" th:text="${b.id()}"></span> · <span th:text="${b.algorithm()}"></span></small></td>
                 <td th:text="${b.contactName()}"></td>
                 <td>
-                    <span class="durum" th:text="${b.status()}"></span>
+                    <span class="durum" th:text="${b.status().etiket()}"></span>
                     <br><small th:text="${b.email()}"></small>
                     <br th:if="${!#strings.isEmpty(b.note())}"><small th:text="${b.note()}"></small>
                 </td>
@@ -65,9 +65,13 @@
                 <td th:text="${k.kurum().algorithm()}"></td>
                 <td><span class="durum" th:classappend="${k.iptal()} ? 'iptal' : 'gecerli'" th:text="${k.iptal()} ? 'İptal edildi' : 'Geçerli'"></span></td>
                 <td class="eylem">
-                    <form th:unless="${k.iptal()}" method="post" th:action="@{/yonetim/iptal}">
+                    <form th:unless="${k.iptal()}" class="iptal-formu" method="post" th:action="@{/yonetim/iptal}">
                         <input type="hidden" name="kod" th:value="${k.kurum().id()}">
-                        <input name="gerekce" placeholder="Gerekçe" maxlength="200">
+                        <select name="sebep" required th:attr="aria-label=${'İptal sebebi: ' + k.kurum().displayName()}">
+                            <option value="" selected disabled>İptal sebebi</option>
+                            <option th:each="s : ${iptalSebepleri}" th:value="${s.kod()}" th:text="${s.etiket()}"></option>
+                        </select>
+                        <input name="gerekce" placeholder="Not (isteğe bağlı)" maxlength="200">
                         <button type="submit" class="tehlike">İptal et</button>
                     </form>
                 </td>

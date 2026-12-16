@@ -57,7 +57,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Kök CA (İP-5, FR-1, FR-2). Kök anahtar {@code <runtime>/ca/root.p12} içinde, ilk kullanımda üretilir.
- * İptal edilen seriler {@code <runtime>/ca/revoked.txt} dosyasında, her satırda bir onaltılık seri.
+ * İptal edilen seriler {@code <runtime>/ca/revoked.txt} dosyasında: satır başına seri, iptal anı, sebep kodu.
  */
 @Component
 class BouncyCastleCertificateAuthority implements CertificateAuthority {
@@ -127,11 +127,12 @@ class BouncyCastleCertificateAuthority implements CertificateAuthority {
     }
 
     @Override
-    public synchronized void revoke(BigInteger serialNumber) {
+    public synchronized void revoke(BigInteger serialNumber, java.security.cert.CRLReason reason) {
         try {
             Files.createDirectories(dir);
-            // Satır: "<seri, onaltılık> <iptal anı, epoch ms>". Tarih CRL'de iptal tarihi olarak kalıcıdır.
-            String line = serialNumber.toString(16) + " " + System.currentTimeMillis() + "\n";
+            // Satır: "<seri, onaltılık> <iptal anı, epoch ms> <RFC 5280 sebep kodu>". Tarih ve sebep CRL'de kalıcıdır.
+            // JDK CRLReason sırası RFC 5280 kod numarasıyla aynıdır (UNSPECIFIED=0 ... AA_COMPROMISE=10).
+            String line = serialNumber.toString(16) + " " + System.currentTimeMillis() + " " + reason.ordinal() + "\n";
             Files.writeString(dir.resolve("revoked.txt"), line, StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             crl = null;
@@ -157,8 +158,8 @@ class BouncyCastleCertificateAuthority implements CertificateAuthority {
             Instant now = Instant.now();
             JcaX509v2CRLBuilder builder = new JcaX509v2CRLBuilder(rootCert, Date.from(now));
             builder.setNextUpdate(Date.from(now.plus(Duration.ofDays(7))));
-            for (Map.Entry<BigInteger, Date> revoked : revocations().entrySet()) {
-                builder.addCRLEntry(revoked.getKey(), revoked.getValue(), CRLReason.privilegeWithdrawn);
+            for (Map.Entry<BigInteger, Iptal> revoked : revocations().entrySet()) {
+                builder.addCRLEntry(revoked.getKey(), revoked.getValue().at(), revoked.getValue().reason());
             }
             builder.addExtension(Extension.authorityKeyIdentifier, false,
                     new JcaX509ExtensionUtils().createAuthorityKeyIdentifier(rootCert));
@@ -170,10 +171,16 @@ class BouncyCastleCertificateAuthority implements CertificateAuthority {
         }
     }
 
-    /** Seri → iptal anı. Tarihsiz eski satırlarda dosyanın son değişme anı kullanılır (gerçek iptalden önce olamaz). */
-    private Map<BigInteger, Date> revocations() throws IOException {
+    private record Iptal(Date at, int reason) {
+    }
+
+    /**
+     * Seri → iptal anı ve sebep kodu. Tarihsiz eski satırlarda dosyanın son değişme anı kullanılır (gerçek iptalden
+     * önce olamaz); sebepsiz eski satırlar o zamanki sabit sebeple, privilegeWithdrawn ile okunur.
+     */
+    private Map<BigInteger, Iptal> revocations() throws IOException {
         Path file = dir.resolve("revoked.txt");
-        Map<BigInteger, Date> result = new LinkedHashMap<>();
+        Map<BigInteger, Iptal> result = new LinkedHashMap<>();
         if (!Files.exists(file)) {
             return result;
         }
@@ -181,8 +188,9 @@ class BouncyCastleCertificateAuthority implements CertificateAuthority {
         for (String line : Files.readAllLines(file)) {
             String[] parts = line.trim().split("\\s+");
             if (!parts[0].isEmpty()) {
-                result.putIfAbsent(new BigInteger(parts[0], 16),
-                        parts.length > 1 ? new Date(Long.parseLong(parts[1])) : legacy);
+                result.putIfAbsent(new BigInteger(parts[0], 16), new Iptal(
+                        parts.length > 1 ? new Date(Long.parseLong(parts[1])) : legacy,
+                        parts.length > 2 ? Integer.parseInt(parts[2]) : CRLReason.privilegeWithdrawn));
             }
         }
         return result;

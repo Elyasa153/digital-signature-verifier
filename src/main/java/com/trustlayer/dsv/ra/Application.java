@@ -10,11 +10,22 @@ public record Application(String id, String displayName, Algorithm algorithm, St
 
     public enum Status {
         /** E-postaya gönderilen tek kullanımlık kod bekleniyor (bant dışı doğrulama). */
-        KOD_BEKLIYOR,
+        KOD_BEKLIYOR("Kod bekleniyor"),
         /** Kurum e-postasını kontrol ettiğini kanıtladı; CA yöneticisinin kararı bekleniyor. */
-        ONAY_BEKLIYOR,
-        ONAYLANDI,
-        REDDEDILDI
+        ONAY_BEKLIYOR("Onay bekliyor"),
+        ONAYLANDI("Onaylandı"),
+        REDDEDILDI("Reddedildi");
+
+        private final String etiket;
+
+        Status(String etiket) {
+            this.etiket = etiket;
+        }
+
+        /** Ekranda gösterilen Türkçe ad; kayıtta ve formlarda sabit ad ({@link #name()}) kullanılır. */
+        public String etiket() {
+            return etiket;
+        }
     }
 
     Application with(Status newStatus, String newNote) {

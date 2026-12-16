@@ -1,7 +1,10 @@
 package com.trustlayer.dsv.signature;
 
+import java.security.cert.CRLReason;
 import java.time.Instant;
 import java.util.List;
+
+import com.trustlayer.dsv.ca.IptalSebebi;
 
 /**
  * Doğrulama kararının dayandığı ham veriler; doğrulama sayfasındaki "Kanıt" bölümünde gösterilir.
@@ -22,12 +25,24 @@ import java.util.List;
  * @param root               güvenilen kök sertifikanın sahibi
  * @param crlIssued          kontrol edilen CRL'in yayım zamanı
  * @param crlNext            CRL'in bir sonraki yayım zamanı
+ * @param revokedAt          sertifika iptal edildiyse CRL'deki iptal anı, değilse null
+ * @param revocationReason   CRL'deki RFC 5280 iptal sebebi, iptal yoksa null
  */
 public record Evidence(long fileSize, List<Long> byteRange,
                        String digestAlgorithm, String signedDigest, String actualDigest,
                        String signatureAlgorithm, String key,
                        String subject, String issuer, String serial, Instant notBefore, Instant notAfter,
-                       String root, Instant crlIssued, Instant crlNext) {
+                       String root, Instant crlIssued, Instant crlNext,
+                       Instant revokedAt, CRLReason revocationReason) {
+
+    public String revocationReasonLabel() {
+        return revocationReason == null ? null : IptalSebebi.etiket(revocationReason);
+    }
+
+    /** RFC 5280 sebep kodu (CRLReason ile aynı sıra). */
+    public int revocationReasonCode() {
+        return revocationReason == null ? -1 : revocationReason.ordinal();
+    }
 
     public boolean hasByteRange() {
         return byteRange != null && byteRange.size() == 4 && fileSize > 0;
