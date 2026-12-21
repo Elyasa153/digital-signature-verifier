@@ -13,6 +13,17 @@ public final class IptalSebebi {
     private IptalSebebi() {
     }
 
+    /**
+     * İptalden önce atıldığı kanıtlanan imza geçerli kalır mı? Anahtar ele geçirildiyse hayır: çalınma anı bilinmez,
+     * iptalden önceki damga da hırsızın olabilir. Sebep belirtilmediyse de temkinli davranılır.
+     */
+    public static boolean oncekiImzalarGecerli(CRLReason reason) {
+        return switch (reason) {
+            case AFFILIATION_CHANGED, SUPERSEDED, CESSATION_OF_OPERATION, PRIVILEGE_WITHDRAWN -> true;
+            default -> false;
+        };
+    }
+
     public static String etiket(CRLReason reason) {
         return switch (reason) {
             case KEY_COMPROMISE -> "Gizli anahtar ele geçirildi";

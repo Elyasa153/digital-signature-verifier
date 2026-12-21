@@ -44,6 +44,8 @@ Sıfırdan başlamak için sunucuyu kapatıp `runtime/` klasörünü silmek yete
 | `/panel/sablon` | kurum operatörü | Kurumun kendi belge şablonunu yüklemesi |
 | `/yonetim` | CA yöneticisi | Başvuru onayı/reddi, kurum sertifikası iptali |
 | `/crl` | herkes | Sertifika iptal listesi (CRL) |
+| `/tsa` | herkes | Zaman damgası otoritesi (RFC 3161, `application/timestamp-query`) |
+| `/kok-sertifika` | herkes | Kök sertifika (PEM), dış doğrulayıcılar için |
 
 Doğrulama sonucu beşten biridir: belge geçerli, imzadan sonra değiştirilmiş, imzalayan tanınmıyor, sertifika iptal
 edilmiş, elektronik imza yok.
@@ -57,6 +59,28 @@ edilmiş, elektronik imza yok.
 
 Örnek kurumlar (`ornek-universite` RSA-2048, `ornek-hastane` ECDSA P-256) ilk açılışta 1-2. adımlar atlanarak
 hazır kaydedilir.
+
+## Zaman damgası (RFC 3161)
+
+İmza zamanını imzalayan kurumun kendisi yazar, tek başına kanıt değildir. Bu yüzden imza değeri zaman damgası
+otoritesine (TSA) damgalatılıp damga imzanın içine gömülür (PAdES B-T). Sertifika sonradan iptal edilirse:
+
+| İptal sebebi | İptalden önce damgalanmış belge | Damgasız ya da sonra damgalanmış belge |
+| --- | --- | --- |
+| Kurum bilgisi değişti, yeni sertifika, faaliyet durdu, yetki geri alındı | geçerli | iptal edilmiş |
+| Gizli anahtar ele geçirildi (çalınma anı bilinmez) | iptal edilmiş | iptal edilmiş |
+
+Dışarıdan denemek için:
+
+```
+openssl ts -query -data belge.txt -sha256 -cert -out istek.tsq
+curl -H "Content-Type: application/timestamp-query" --data-binary @istek.tsq http://localhost:8080/tsa -o yanit.tsr
+curl http://localhost:8080/kok-sertifika -o kok.pem
+openssl ts -verify -data belge.txt -in yanit.tsr -CAfile kok.pem
+```
+
+Sınır: TSA, CA ile aynı sunucuda çalışır; sunucuyu ele geçiren geçmiş tarihli damga üretebilir. Gerçek kullanımda TSA
+ayrı bir kuruluştur.
 
 ## E-posta (SMTP)
 
@@ -87,6 +111,7 @@ python scripts/deney_grafik.py                               # target/deney/graf
 | `document` | Şablon + veri kaynağından (CSV) PDF üretimi, QR kod, şablon yükleme |
 | `signature` | PAdES imzalama ve doğrulama |
 | `ca` | Sertifika otoritesi: kök sertifika, kurum sertifikası, CRL |
+| `tsa` | Zaman damgası otoritesi (RFC 3161) |
 | `institution` | Kurum anahtarları (.p12) ve kayıt |
 | `ra` | Kayıt otoritesi: başvuru, e-posta doğrulama, onay, denetim kaydı |
 | `web` | Sayfalar, güvenlik ayarları, hız sınırı |

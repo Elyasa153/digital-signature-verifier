@@ -19,7 +19,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * - /panel yalnız kurum operatörüne açık (belge üretir); /yonetim yalnız CA yöneticisine (onay, red, iptal).
  *   CA yöneticisi belge üretemez, operatör kurum ekleyemez. Girişsiz istekler /login sayfasına yönlendirilir.
  * - Oturumla yapılan her POST CSRF belirteci ister: başka bir site, girişli kurumun tarayıcısına belge ürettiremez.
- *   /dogrula hariç: oturumsuz, kimse adına işlem yapmaz.
+ *   /dogrula ve /tsa hariç: oturumsuz, kimse adına işlem yapmaz.
  */
 @Configuration
 @EnableWebSecurity
@@ -28,9 +28,9 @@ class SecurityConfig {
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
-            .csrf(csrf -> csrf.ignoringRequestMatchers("/dogrula"))
+            .csrf(csrf -> csrf.ignoringRequestMatchers("/dogrula", "/tsa"))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/", "/dogrula", "/crl", "/style.css", "/login", "/error").permitAll()
+                .requestMatchers("/", "/dogrula", "/crl", "/kok-sertifika", "/tsa", "/style.css", "/login", "/error").permitAll()
                 .requestMatchers("/basvuru", "/basvuru/**").permitAll()
                 .requestMatchers("/panel", "/panel/**").hasRole(AccountStore.ROLE_INSTITUTION)
                 .requestMatchers("/yonetim", "/yonetim/**").hasRole(AccountStore.ROLE_ADMIN)

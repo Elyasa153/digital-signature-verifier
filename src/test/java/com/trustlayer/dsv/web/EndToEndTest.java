@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.file.Path;
+import java.security.cert.CRLReason;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -86,8 +87,9 @@ class EndToEndTest {
                 .andExpect(content().string(stringContainsInOrder(
                         "data-sonuc=\"gecti\"", "data-sonuc=\"kaldi\"", "data-sonuc=\"atlandi\"", "data-sonuc=\"atlandi\"")));
 
-        // UC-3: üniversitenin sertifikası iptal → onun bütün belgeleri REVOKED, hastaneninki etkilenmez.
-        ca.revoke(registry.signingIdentity("ornek-universite").certificate().getSerialNumber());
+        // UC-3: üniversitenin anahtarı çalındı, sertifikası iptal → onun bütün belgeleri REVOKED, hastaneninki etkilenmez.
+        ca.revoke(registry.signingIdentity("ornek-universite").certificate().getSerialNumber(),
+                CRLReason.KEY_COMPROMISE);
         assertEquals(Verdict.REVOKED, verifier.verify(transcript).verdict());
         assertEquals(Verdict.REVOKED, verifier.verify(certificate).verdict());
         assertValid(report, "Örnek Devlet Hastanesi");

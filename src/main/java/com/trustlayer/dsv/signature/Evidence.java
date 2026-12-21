@@ -27,13 +27,14 @@ import com.trustlayer.dsv.ca.IptalSebebi;
  * @param crlNext            CRL'in bir sonraki yayım zamanı
  * @param revokedAt          sertifika iptal edildiyse CRL'deki iptal anı, değilse null
  * @param revocationReason   CRL'deki RFC 5280 iptal sebebi, iptal yoksa null
+ * @param timestamp          imzaya gömülü zaman damgası, yoksa null
  */
 public record Evidence(long fileSize, List<Long> byteRange,
                        String digestAlgorithm, String signedDigest, String actualDigest,
                        String signatureAlgorithm, String key,
                        String subject, String issuer, String serial, Instant notBefore, Instant notAfter,
                        String root, Instant crlIssued, Instant crlNext,
-                       Instant revokedAt, CRLReason revocationReason) {
+                       Instant revokedAt, CRLReason revocationReason, Timestamp timestamp) {
 
     public String revocationReasonLabel() {
         return revocationReason == null ? null : IptalSebebi.etiket(revocationReason);
