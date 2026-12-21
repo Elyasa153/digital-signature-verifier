@@ -34,9 +34,11 @@ import org.bouncycastle.asn1.x509.CRLNumber;
 import org.bouncycastle.asn1.x509.CRLReason;
 import org.bouncycastle.asn1.x509.DistributionPoint;
 import org.bouncycastle.asn1.x509.DistributionPointName;
+import org.bouncycastle.asn1.x509.ExtendedKeyUsage;
 import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.GeneralNames;
+import org.bouncycastle.asn1.x509.KeyPurposeId;
 import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.cert.X509v3CertificateBuilder;
@@ -96,14 +98,23 @@ class BouncyCastleCertificateAuthority implements CertificateAuthority {
     }
 
     @Override
-    public synchronized X509Certificate issue(PKCS10CertificationRequest csr, String institutionId) {
+    public X509Certificate issue(PKCS10CertificationRequest csr, String institutionId) {
+        return issue(csr, institutionId, false);
+    }
+
+    @Override
+    public X509Certificate issueTimestamping(PKCS10CertificationRequest csr) {
+        return issue(csr, "zaman damgası", true);
+    }
+
+    private synchronized X509Certificate issue(PKCS10CertificationRequest csr, String owner, boolean timestamping) {
         loadOrCreateRoot();
         try {
             // CSR'ı imzalayan, içindeki açık anahtarın sahibi olmalı (K4).
             JcaPKCS10CertificationRequest request = new JcaPKCS10CertificationRequest(csr);
             PublicKey publicKey = request.getPublicKey();
             if (!request.isSignatureValid(new JcaContentVerifierProviderBuilder().build(publicKey))) {
-                throw new IllegalArgumentException("CSR imzası geçersiz: " + institutionId);
+                throw new IllegalArgumentException("CSR imzası geçersiz: " + owner);
             }
 
             Instant now = Instant.now();
@@ -115,6 +126,10 @@ class BouncyCastleCertificateAuthority implements CertificateAuthority {
             builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(false));
             builder.addExtension(Extension.keyUsage, true,
                     new KeyUsage(KeyUsage.digitalSignature | KeyUsage.nonRepudiation));
+            if (timestamping) {
+                builder.addExtension(Extension.extendedKeyUsage, true,
+                        new ExtendedKeyUsage(KeyPurposeId.id_kp_timeStamping));
+            }
             builder.addExtension(Extension.subjectKeyIdentifier, false, ext.createSubjectKeyIdentifier(publicKey));
             builder.addExtension(Extension.authorityKeyIdentifier, false, ext.createAuthorityKeyIdentifier(rootCert));
             GeneralName crl = new GeneralName(GeneralName.uniformResourceIdentifier, crlUrl);
@@ -122,7 +137,7 @@ class BouncyCastleCertificateAuthority implements CertificateAuthority {
                     new DistributionPoint(new DistributionPointName(new GeneralNames(crl)), null, null) }));
             return toCertificate(builder.build(rootSigner()));
         } catch (GeneralSecurityException | OperatorCreationException | PKCSException | IOException e) {
-            throw new IllegalArgumentException("Sertifika verilemedi: " + institutionId, e);
+            throw new IllegalArgumentException("Sertifika verilemedi: " + owner, e);
         }
     }
 

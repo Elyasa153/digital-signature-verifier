@@ -26,6 +26,7 @@ import org.apache.pdfbox.pdmodel.interactive.digitalsignature.PDSignature;
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1InputStream;
 import org.bouncycastle.asn1.ASN1OctetString;
+import org.bouncycastle.asn1.ASN1Primitive;
 import org.bouncycastle.asn1.DERSet;
 import org.bouncycastle.asn1.cms.Attribute;
 import org.bouncycastle.asn1.cms.AttributeTable;
@@ -43,13 +44,18 @@ import org.bouncycastle.cms.CMSSignedData;
 import org.bouncycastle.cms.CMSSignedDataGenerator;
 import org.bouncycastle.cms.DefaultSignedAttributeTableGenerator;
 import org.bouncycastle.cms.SignerInformation;
+import org.bouncycastle.cms.SignerInformationStore;
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoGeneratorBuilder;
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder;
+import org.bouncycastle.tsp.TSPAlgorithms;
+import org.bouncycastle.tsp.TimeStampToken;
 import org.springframework.stereotype.Component;
 
 import com.trustlayer.dsv.ca.CertificateAuthority;
+import com.trustlayer.dsv.ca.IptalSebebi;
 import com.trustlayer.dsv.common.Certificates;
 import com.trustlayer.dsv.common.SigningIdentity;
+import com.trustlayer.dsv.tsa.TimestampAuthority;
 
 /**
  * PDF'e ayrık CMS imzası (ETSI.CAdES.detached) gömer ve doğrular (İP-4, FR-6, FR-7).
@@ -59,9 +65,11 @@ import com.trustlayer.dsv.common.SigningIdentity;
 class PadesSignature implements PdfSigner, PdfVerifier {
 
     private final CertificateAuthority ca;
+    private final TimestampAuthority tsa;
 
-    PadesSignature(CertificateAuthority ca) {
+    PadesSignature(CertificateAuthority ca, TimestampAuthority tsa) {
         this.ca = ca;
+        this.tsa = tsa;
     }
 
     @Override
@@ -81,7 +89,7 @@ class PadesSignature implements PdfSigner, PdfVerifier {
         }
     }
 
-    private static byte[] cms(byte[] content, SigningIdentity identity) throws IOException {
+    private byte[] cms(byte[] content, SigningIdentity identity) throws IOException {
         try {
             String algorithm = "EC".equals(identity.privateKey().getAlgorithm()) ? "SHA256withECDSA" : "SHA256withRSA";
             // CAdES zorunlu özniteliği: imzalayan sertifikanın özeti imzaya bağlanır (ETSI EN 319 122-1).
@@ -96,10 +104,22 @@ class PadesSignature implements PdfSigner, PdfVerifier {
                     .build(algorithm, identity.privateKey(), identity.certificate()));
             gen.addCertificates(new JcaCertStore(identity.chain()));
             // false: ayrık imza, belge baytları CMS'in içine kopyalanmaz.
-            return gen.generate(new CMSProcessableByteArray(content), false).getEncoded(ASN1Encoding.DER);
+            return timestamped(gen.generate(new CMSProcessableByteArray(content), false)).getEncoded(ASN1Encoding.DER);
         } catch (Exception e) {
             throw new IOException("CMS imzası üretilemedi", e);
         }
+    }
+
+    /**
+     * PAdES B-T: imza değerinin damgası CMS'e eklenir. İmza önce atılmış olmalı, bu yüzden damga imzalı özniteliklere
+     * giremez; onu kendi imzası korur.
+     */
+    private CMSSignedData timestamped(CMSSignedData cms) throws IOException {
+        SignerInformation signer = cms.getSignerInfos().getSigners().iterator().next();
+        Attribute stamp = new Attribute(PKCSObjectIdentifiers.id_aa_signatureTimeStampToken,
+                new DERSet(ASN1Primitive.fromByteArray(tsa.stamp(signer.getSignature()))));
+        return CMSSignedData.replaceSigners(cms, new SignerInformationStore(
+                SignerInformation.replaceUnsignedAttributes(signer, new AttributeTable(stamp))));
     }
 
     @Override
@@ -152,22 +172,24 @@ class PadesSignature implements PdfSigner, PdfVerifier {
                 return modified("Belge imzalandıktan sonra değiştirilmiş.", k);
             }
             signedAt = signingTime(signer, signature);
+            k.timestamp = timestamp(signer);
         } catch (Exception e) {
             return modified("Belge imzalandıktan sonra değiştirilmiş.", k);
         }
         String signerName = Certificates.commonName(cert);
+        // Kanıtlanmış zaman; damga yoksa ya da geçersizse null ve imzalayanın beyanı (signedAt) kullanılır.
+        Instant stampedAt = k.timestamp != null && k.timestamp.valid() ? k.timestamp.at() : null;
 
         // 3. İmzalayana güvenilir mi?
         X509Certificate root = ca.rootCertificate();
         k.root = Certificates.commonName(root);
         try {
-            if (!cert.getIssuerX500Principal().equals(root.getSubjectX500Principal())) {
-                throw new GeneralSecurityException("başka bir kökten");
-            }
-            cert.verify(root.getPublicKey());
-            cert.checkValidity(Date.from(signedAt == null ? Instant.now() : signedAt));
+            requireIssuedBy(root, cert);
+            Instant at = stampedAt != null ? stampedAt : signedAt;
+            cert.checkValidity(Date.from(at == null ? Instant.now() : at));
             boolean[] usage = cert.getKeyUsage();
-            if (usage != null && !usage[0]) {
+            // Kurum sertifikasında EKU yoktur; TSA'nın anahtarı belge imzalayamaz.
+            if (usage != null && !usage[0] || cert.getExtendedKeyUsage() != null) {
                 throw new GeneralSecurityException("imza için verilmemiş");
             }
         } catch (GeneralSecurityException e) {
@@ -179,11 +201,64 @@ class PadesSignature implements PdfSigner, PdfVerifier {
         X509CRL crl = ca.currentCrl();
         k.crl(crl, cert);
         if (crl.isRevoked(cert)) {
-            return new VerificationResult(Verdict.REVOKED, signerName, signedAt,
-                    "İmzalayan kurumun sertifikası iptal edilmiş.", k.evidence());
+            String revoked = "İmzalayan kurumun sertifikası iptal edilmiş";
+            if (stampedAt == null) {
+                return new VerificationResult(Verdict.REVOKED, signerName, signedAt, revoked
+                        + "; imzanın iptalden önce atıldığını kanıtlayan zaman damgası yok.", k.evidence());
+            }
+            // CRL ve damga saniye hassasiyetinde: aynı saniye, iptalden sonra sayılır.
+            if (!stampedAt.isBefore(k.revokedAt)) {
+                return new VerificationResult(Verdict.REVOKED, signerName, signedAt, revoked
+                        + "; imza iptalden önce damgalanmamış.", k.evidence());
+            }
+            if (!IptalSebebi.oncekiImzalarGecerli(k.revocationReason)) {
+                return new VerificationResult(Verdict.REVOKED, signerName, signedAt, revoked
+                        + "; bu iptal sebebinde daha önce damgalanmış imzalar da güvenilir sayılmaz.", k.evidence());
+            }
+            return new VerificationResult(Verdict.VALID, signerName, signedAt, "Belge değiştirilmemiş. Kurumun sertifikası "
+                    + "sonradan iptal edilmiş, ama zaman damgası imzanın iptalden önce atıldığını kanıtlıyor.", k.evidence());
         }
         return new VerificationResult(Verdict.VALID, signerName, signedAt,
                 "Belge değiştirilmemiş ve tanınan bir kurum tarafından imzalanmış.", k.evidence());
+    }
+
+    /** Damga imzasız özniteliktedir, herkes değiştirebilir: bozuk damga belgeyi bozmaz, yalnız zaman kanıtı sayılmaz. */
+    private Timestamp timestamp(SignerInformation signer) {
+        AttributeTable attrs = signer.getUnsignedAttributes();
+        Attribute attr = attrs == null ? null : attrs.get(PKCSObjectIdentifiers.id_aa_signatureTimeStampToken);
+        if (attr == null) {
+            return null;
+        }
+        Instant at = null;
+        try {
+            TimeStampToken token = new TimeStampToken(ContentInfo.getInstance(attr.getAttrValues().getObjectAt(0)));
+            at = token.getTimeStampInfo().getGenTime().toInstant();
+            byte[] expected = MessageDigest.getInstance("SHA-256").digest(signer.getSignature());
+            if (!TSPAlgorithms.SHA256.equals(token.getTimeStampInfo().getMessageImprintAlgOID())
+                    || !MessageDigest.isEqual(expected, token.getTimeStampInfo().getMessageImprintDigest())) {
+                throw new GeneralSecurityException("damga başka bir imzaya ait");
+            }
+            @SuppressWarnings("unchecked")
+            Collection<X509CertificateHolder> matches = token.getCertificates().getMatches(token.getSID());
+            X509CertificateHolder holder = matches.iterator().next();
+            // Damganın imzası, sertifikanın damga anındaki geçerliliği ve yalnız timeStamping EKU'su.
+            token.validate(new JcaSimpleSignerInfoVerifierBuilder().build(holder));
+            X509Certificate cert = new JcaX509CertificateConverter().getCertificate(holder);
+            requireIssuedBy(ca.rootCertificate(), cert);
+            if (ca.currentCrl().isRevoked(cert)) {
+                throw new GeneralSecurityException("TSA sertifikası iptal edilmiş");
+            }
+            return new Timestamp(at, Certificates.commonName(cert), true);
+        } catch (Exception e) {
+            return new Timestamp(at, null, false);
+        }
+    }
+
+    private static void requireIssuedBy(X509Certificate root, X509Certificate cert) throws GeneralSecurityException {
+        if (!cert.getIssuerX500Principal().equals(root.getSubjectX500Principal())) {
+            throw new GeneralSecurityException("başka bir kökten");
+        }
+        cert.verify(root.getPublicKey());
     }
 
     /**
@@ -198,7 +273,7 @@ class PadesSignature implements PdfSigner, PdfVerifier {
                 new String(pdf, range[1] + 1, range[2] - range[1] - 2, StandardCharsets.ISO_8859_1));
     }
 
-    /** CMS'teki imzalı signing-time; yoksa PDF imza sözlüğündeki /M (K8: zaman damgası değil). */
+    /** CMS'teki imzalı signing-time; yoksa PDF imza sözlüğündeki /M. İmzalayanın beyanıdır, kanıt değil. */
     private static Instant signingTime(SignerInformation signer, PDSignature signature) {
         AttributeTable attrs = signer.getSignedAttributes();
         Attribute time = attrs == null ? null : attrs.get(CMSAttributes.signingTime);
@@ -220,6 +295,7 @@ class PadesSignature implements PdfSigner, PdfVerifier {
         private String subject, issuer, serial, root;
         private Instant notBefore, notAfter, crlIssued, crlNext, revokedAt;
         private CRLReason revocationReason;
+        private Timestamp timestamp;
 
         Kanit(long fileSize, int[] range) {
             this.fileSize = fileSize;
@@ -274,7 +350,7 @@ class PadesSignature implements PdfSigner, PdfVerifier {
         Evidence evidence() {
             return new Evidence(fileSize, byteRange, digestAlgorithm, signedDigest, actualDigest, signatureAlgorithm,
                     key, subject, issuer, serial, notBefore, notAfter, root, crlIssued, crlNext, revokedAt,
-                    revocationReason);
+                    revocationReason, timestamp);
         }
     }
 }

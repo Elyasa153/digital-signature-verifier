@@ -22,6 +22,9 @@ public interface CertificateAuthority {
      */
     X509Certificate issue(PKCS10CertificationRequest csr, String institutionId);
 
+    /** Zaman damgası otoritesinin sertifikası: yalnız damga imzalayabilir (kritik EKU timeStamping, RFC 3161 §2.3). */
+    X509Certificate issueTimestamping(PKCS10CertificationRequest csr);
+
     /**
      * Sertifikayı iptal eder; bir sonraki {@link #currentCrl()} bu seriyi, iptal anını ve RFC 5280 sebep kodunu
      * içerir (FR-2).

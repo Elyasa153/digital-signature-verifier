@@ -169,7 +169,7 @@ public class RegistrationAuthority {
         return rejected;
     }
 
-    /** Kurum sertifikasını iptal eder; o kurumun bütün belgeleri doğrulamada REVOKED olur (UC-3). */
+    /** Kurum sertifikasını iptal eder; iptalden önce damgalandığı kanıtlanamayan belgeleri REVOKED olur (UC-3). */
     public synchronized void revoke(String institutionId, String actor, CRLReason sebep, String reason) {
         if (!IptalSebebi.SECENEKLER.contains(sebep)) {
             throw new IllegalArgumentException("Geçersiz iptal sebebi: " + sebep);

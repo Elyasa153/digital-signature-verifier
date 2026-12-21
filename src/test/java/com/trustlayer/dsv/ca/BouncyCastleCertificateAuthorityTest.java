@@ -67,6 +67,15 @@ class BouncyCastleCertificateAuthorityTest {
         assertTrue(new String(cert.getExtensionValue(Extension.cRLDistributionPoints.getId())).contains(CRL_URL));
     }
 
+    /** RFC 3161 §2.3: TSA sertifikasında tek ve kritik EKU timeStamping. */
+    @Test
+    void timestampingCertificateIsOnlyForTimestamps() throws Exception {
+        KeyPair pair = ec();
+        X509Certificate cert = ca.issueTimestamping(csr("CN=TSA, C=TR", pair, pair));
+        assertEquals(java.util.List.of("1.3.6.1.5.5.7.3.8"), cert.getExtendedKeyUsage());
+        assertTrue(cert.getCriticalExtensionOIDs().contains(Extension.extendedKeyUsage.getId()));
+    }
+
     /** K4: CSR, içindeki açık anahtarın sahibi tarafından imzalanmamışsa reddedilir. */
     @Test
     void rejectsCsrSignedByAnotherKey() throws Exception {

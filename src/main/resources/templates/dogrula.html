@@ -56,7 +56,7 @@
                 th:with="d=${s.index < r} ? 'gecti' : (${s.index == r} ? 'kaldi' : 'atlandi')"
                 th:attr="data-sonuc=${d}">
                 <i aria-hidden="true"><span class="ik" th:classappend="${d == 'gecti'} ? 'ik-tamam' : (${d == 'kaldi'} ? 'ik-carpi' : 'ik-cizgi')"></span></i>
-                <span th:text="${k}"></span>
+                <span th:text="${s.index == 3 and v == 'VALID' and sonuc.evidence()?.revokedAt() != null} ? 'Sertifika sonradan iptal edilmiş; imza iptalden önce damgalanmış' : ${k}"></span>
                 <span class="gizli" th:text="${d == 'gecti'} ? '(geçti)' : (${d == 'kaldi'} ? '(başarısız)' : '(kontrol edilmedi)')"></span>
             </li>
         </ul>
@@ -64,7 +64,10 @@
             <dt>İmzalayan</dt>
             <dd th:text="${sonuc.signer()}"></dd>
             <dt>İmza zamanı</dt>
-            <dd th:text="${sonuc.signedAt() != null} ? ${#temporals.format(sonuc.signedAt(), 'dd.MM.yyyy HH:mm', 'Europe/Istanbul')} : '-'"></dd>
+            <dd th:with="z=${sonuc.evidence()?.timestamp()}">
+                <span th:text="${sonuc.signedAt() != null} ? ${#temporals.format(sonuc.signedAt(), 'dd.MM.yyyy HH:mm', 'Europe/Istanbul')} : '-'"></span>
+                <small th:text="${z == null} ? '(imzalayanın beyanı, zaman damgası yok)' : (${z.valid()} ? '(zaman damgalı)' : '(zaman damgası geçersiz)')"></small>
+            </dd>
         </dl>
         <details class="kanit" th:if="${sonuc.evidence()}" th:with="e=${sonuc.evidence()}">
             <summary>
@@ -122,6 +125,19 @@
                 </ol>
             </section>
 
+            <section class="kanit-bolum" th:if="${e.timestamp()}" th:with="z=${e.timestamp()}">
+                <h3>Zaman damgası (RFC 3161)</h3>
+                <p th:if="${z.valid()}">
+                    <strong th:text="${z.authority()}"></strong>, bu imzanın
+                    <strong th:text="${#temporals.format(z.at(), 'dd.MM.yyyy HH:mm:ss', 'Europe/Istanbul')}"></strong>
+                    anında var olduğunu imzalamış. Bu zaman kurumun beyanı değildir; sertifika süresi ve iptal buna göre değerlendirilir.
+                </p>
+                <p th:unless="${z.valid()}" class="iptal-kaydi">
+                    İmzadaki zaman damgası doğrulanamadı: bozulmuş, başka bir imzaya ait ya da tanınmayan bir otoriteden.
+                    Zaman kanıtı sayılmadı.
+                </p>
+            </section>
+
             <section class="kanit-bolum" th:if="${e.crlIssued()}">
                 <h3>İptal listesi (CRL)</h3>
                 <p>
@@ -136,7 +152,6 @@
                     <strong th:text="${#temporals.format(e.revokedAt(), 'dd.MM.yyyy HH:mm', 'Europe/Istanbul')}"></strong>
                     tarihinde iptal edilmiş. Sebep: <strong th:text="${e.revocationReasonLabel()}"></strong>
                     <small th:text="${'(RFC 5280 sebep kodu ' + e.revocationReasonCode() + ')'}"></small>.
-                    Bu tarihten önce atılmış imzalar da artık güvenilir sayılmaz.
                 </p>
             </section>
         </details>

@@ -84,9 +84,12 @@ class YonetimController {
             Principal admin, RedirectAttributes flash) {
         try {
             // valueOf bilinmeyen adda IllegalArgumentException atar; RA ayrıca yalnız formdaki sebepleri kabul eder.
-            ra.revoke(kod, admin.getName(), CRLReason.valueOf(sebep), gerekce);
+            CRLReason reason = CRLReason.valueOf(sebep);
+            ra.revoke(kod, admin.getName(), reason, gerekce);
             flash.addFlashAttribute("bilgi", "Sertifika iptal edildi: " + kod
-                    + ". Bu kurumun imzaladığı bütün belgeler artık doğrulamada \"iptal\" görünür.");
+                    + (IptalSebebi.oncekiImzalarGecerli(reason)
+                            ? ". İptalden önce damgalanmış belgeler geçerli kalır, diğerleri \"iptal\" görünür."
+                            : ". Bu kurumun imzaladığı bütün belgeler artık doğrulamada \"iptal\" görünür."));
         } catch (IllegalArgumentException | IllegalStateException e) {
             flash.addFlashAttribute("hata", e.getMessage());
         }

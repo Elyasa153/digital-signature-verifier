@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HexFormat;
 import java.util.List;
 
 import org.apache.pdfbox.Loader;
@@ -30,7 +31,10 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.interactive.digitalsignature.PDSignature;
 import org.bouncycastle.asn1.ASN1InputStream;
+import org.bouncycastle.asn1.ASN1Primitive;
+import org.bouncycastle.asn1.DERSet;
 import org.bouncycastle.asn1.cms.Attribute;
+import org.bouncycastle.asn1.cms.AttributeTable;
 import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.asn1.ess.ESSCertIDv2;
 import org.bouncycastle.asn1.ess.SigningCertificateV2;
@@ -41,8 +45,10 @@ import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cms.CMSSignedData;
 import org.bouncycastle.cms.SignerInformation;
+import org.bouncycastle.cms.SignerInformationStore;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -229,21 +235,115 @@ class PadesSignatureTest {
         }
     }
 
-    /** TS-08: sertifikası iptal edilen kurumun önceden imzaladığı belge REVOKED. */
+    /** İmza, tanınan TSA'nın damgasını taşır (PAdES B-T). */
     @Test
-    void revokedCertificateIsRevoked() throws Exception {
-        registry.enroll("iptal-kurum", "İptal Kurumu", Algorithm.ECDSA_P256);
-        SigningIdentity identity = registry.signingIdentity("iptal-kurum");
-        byte[] signed = signer.sign(samplePdf(), identity);
-        assertEquals(Verdict.VALID, verifier.verify(signed).verdict());
+    void signatureIsTimestamped() throws Exception {
+        Instant before = Instant.now().minusSeconds(1);
+        Timestamp stamp = verifier.verify(signedByDemo()).evidence().timestamp();
+        assertTrue(stamp.valid());
+        assertEquals("TrustLayer Zaman Damgası", stamp.authority());
+        assertTrue(stamp.at().isAfter(before) && !stamp.at().isAfter(Instant.now()), "damga anı: " + stamp.at());
+    }
 
+    /** TS-08: iptalden önce damgalanan belge geçerli kalır; iptalden sonra damgalanan ve damgası sökülen REVOKED. */
+    @Test
+    void timestampBeforeRevocationKeepsDocumentValid() throws Exception {
+        SigningIdentity identity = enroll("devreden-kurum");
+        byte[] before = signer.sign(samplePdf(), identity);
+        Thread.sleep(1100); // CRL ve damga saniye hassasiyetinde
         ca.revoke(identity.certificate().getSerialNumber(), CRLReason.CESSATION_OF_OPERATION);
-        VerificationResult r = verifier.verify(signed);
-        assertEquals(Verdict.REVOKED, r.verdict());
+
+        VerificationResult r = verifier.verify(before);
+        assertEquals(Verdict.VALID, r.verdict(), r.detail());
         // Kanıt: iptal anı ve sebebi CRL girdisinden gelir.
         assertNotNull(r.evidence().revokedAt());
         assertEquals("Kurum faaliyetini durdurdu", r.evidence().revocationReasonLabel());
         assertEquals(5, r.evidence().revocationReasonCode());
+
+        assertEquals(Verdict.REVOKED, verifier.verify(signer.sign(samplePdf(), identity)).verdict());
+        assertEquals(Verdict.REVOKED, verifier.verify(withTimestamp(before, null)).verdict());
+    }
+
+    /** Anahtar çalındıysa çalınma anı bilinmez: iptalden önceki damga da belgeyi kurtarmaz. */
+    @Test
+    void keyCompromiseRevokesEarlierSignaturesToo() throws Exception {
+        SigningIdentity identity = enroll("calinan-kurum");
+        byte[] signed = signer.sign(samplePdf(), identity);
+        assertEquals(Verdict.VALID, verifier.verify(signed).verdict());
+        Thread.sleep(1100);
+        ca.revoke(identity.certificate().getSerialNumber(), CRLReason.KEY_COMPROMISE);
+
+        VerificationResult r = verifier.verify(signed);
+        assertEquals(Verdict.REVOKED, r.verdict());
+        assertTrue(r.evidence().timestamp().at().isBefore(r.evidence().revokedAt()));
+    }
+
+    /** Bozulan ya da başka imzadan taşınan damga zaman kanıtı sayılmaz; iptal edilmiş kurumun belgesini kurtaramaz. */
+    @Test
+    void brokenOrForeignTimestampIsNoProof() throws Exception {
+        SigningIdentity identity = enroll("damga-kurumu");
+        byte[] signed = signer.sign(samplePdf(), identity);
+        byte[] broken = timestampOf(signed);
+        broken[broken.length - 1] ^= 0x01; // TSA imzasının son baytı
+        byte[] foreign = timestampOf(signer.sign(samplePdf(), identity));
+        Thread.sleep(1100);
+
+        for (byte[] token : List.of(broken, foreign)) {
+            VerificationResult r = verifier.verify(withTimestamp(signed, token));
+            assertEquals(Verdict.VALID, r.verdict(), "belge değişmedi");
+            assertTrue(!r.evidence().timestamp().valid());
+        }
+        ca.revoke(identity.certificate().getSerialNumber(), CRLReason.SUPERSEDED);
+        assertEquals(Verdict.VALID, verifier.verify(signed).verdict());
+        for (byte[] token : List.of(broken, foreign)) {
+            assertEquals(Verdict.REVOKED, verifier.verify(withTimestamp(signed, token)).verdict());
+        }
+    }
+
+    /** Kökün verdiği TSA anahtarı belge imzalayamaz. */
+    @Test
+    void timestampingCertificateCannotSignDocuments() throws Exception {
+        KeyPair pair = ec();
+        X509Certificate cert = ca.issueTimestamping(new JcaPKCS10CertificationRequestBuilder(new X500Name("CN=TSA"),
+                pair.getPublic()).build(new JcaContentSignerBuilder("SHA256withECDSA").build(pair.getPrivate())));
+        byte[] signed = signer.sign(samplePdf(), new SigningIdentity("tsa", pair.getPrivate(), List.of(cert)));
+        assertEquals(Verdict.UNTRUSTED, verifier.verify(signed).verdict());
+    }
+
+    private SigningIdentity enroll(String id) {
+        registry.enroll(id, id, Algorithm.ECDSA_P256);
+        return registry.signingIdentity(id);
+    }
+
+    private static CMSSignedData cms(byte[] signed) throws Exception {
+        try (PDDocument doc = Loader.loadPDF(signed)) {
+            byte[] contents = doc.getSignatureDictionaries().get(0).getContents();
+            return new CMSSignedData(ContentInfo.getInstance(new ASN1InputStream(contents).readObject()));
+        }
+    }
+
+    private static byte[] timestampOf(byte[] signed) throws Exception {
+        return cms(signed).getSignerInfos().getSigners().iterator().next().getUnsignedAttributes()
+                .get(PKCSObjectIdentifiers.id_aa_signatureTimeStampToken).getAttrValues().getObjectAt(0)
+                .toASN1Primitive().getEncoded();
+    }
+
+    /** İmzaya dokunmadan damgayı değiştirir ({@code token} null ise söker); boşluk imzasız olduğu için özet tutar. */
+    private static byte[] withTimestamp(byte[] signed, byte[] token) throws Exception {
+        CMSSignedData cms = cms(signed);
+        AttributeTable attrs = token == null ? null : new AttributeTable(new Attribute(
+                PKCSObjectIdentifiers.id_aa_signatureTimeStampToken, new DERSet(ASN1Primitive.fromByteArray(token))));
+        SignerInformation signerInfo = cms.getSignerInfos().getSigners().iterator().next();
+        byte[] der = CMSSignedData.replaceSigners(cms, new SignerInformationStore(
+                SignerInformation.replaceUnsignedAttributes(signerInfo, attrs))).getEncoded("DER");
+        byte[] result = signed.clone();
+        try (PDDocument doc = Loader.loadPDF(signed)) {
+            int[] range = doc.getSignatureDictionaries().get(0).getByteRange();
+            Arrays.fill(result, range[1] + 1, range[2] - 1, (byte) '0');
+            byte[] hex = HexFormat.of().formatHex(der).getBytes(StandardCharsets.US_ASCII);
+            System.arraycopy(hex, 0, result, range[1] + 1, hex.length);
+        }
+        return result;
     }
 
     /** Bizim kökün verdiği ama imza anında süresi dolmuş sertifika UNTRUSTED. */
