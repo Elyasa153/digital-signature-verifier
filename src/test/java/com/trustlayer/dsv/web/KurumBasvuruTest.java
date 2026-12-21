@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -17,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.file.Path;
+import java.security.cert.CRLReason;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -34,6 +36,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import com.trustlayer.dsv.common.Algorithm;
 import com.trustlayer.dsv.ra.Application.Status;
 import com.trustlayer.dsv.ra.RegistrationAuthority;
 
@@ -124,6 +127,32 @@ class KurumBasvuruTest {
         }
     }
 
+    /** Doğrulama sayfası imzalayanı adıyla gösterir: kayıtlı bir kurumun adıyla ikinci kurum açılamaz. */
+    @Test
+    void registeredNameCannotBeTaken() throws Exception {
+        for (String ad : new String[] { "Örnek Devlet Hastanesi", "  ÖRNEK  DEVLET HASTANESİ ", "ÖRNEK DEVLET HASTANESI" }) {
+            mvc.perform(post("/basvuru").with(csrf()).param("kod", "taklit").param("ad", ad)
+                            .param("algoritma", "RSA_2048").param("yetkili", "X").param("eposta", "x@taklit.example"))
+                    .andExpect(content().string(containsString("Bu adla kayıtlı bir kurum zaten var")));
+        }
+    }
+
+    /** Aynı adlı iki başvurudan yalnız biri onaylanır; onaylanan iptal edilince ad yeniden kullanılabilir. */
+    @Test
+    void sameNameIsApprovedOnceUntilRevoked(CapturedOutput log) throws Exception {
+        for (String id : new String[] { "ayni-ad-1", "ayni-ad-2" }) {
+            ra.apply(id, "Aynı Adlı Kurum", Algorithm.ECDSA_P256, "X", "x@ayni.example");
+            ra.confirm(id, code(log, id));
+        }
+        ra.approve("ayni-ad-1", "test");
+        assertThrows(IllegalArgumentException.class, () -> ra.approve("ayni-ad-2", "test"));
+        assertEquals(Status.ONAY_BEKLIYOR, durum("ayni-ad-2"));
+
+        ra.revoke("ayni-ad-1", "test", CRLReason.SUPERSEDED, "");
+        ra.approve("ayni-ad-2", "test");
+        assertEquals(Status.ONAYLANDI, durum("ayni-ad-2"));
+    }
+
     @Test
     void rejectedApplicationIsAudited() throws Exception {
         apply("reddedilecek", "a@reddedilecek.example");
@@ -212,7 +241,7 @@ class KurumBasvuruTest {
     }
 
     private void apply(String id, String email) throws Exception {
-        mvc.perform(post("/basvuru").with(csrf()).param("kod", id).param("ad", "Örnek Belediye Kurumu")
+        mvc.perform(post("/basvuru").with(csrf()).param("kod", id).param("ad", "Örnek Belediye Kurumu " + id)
                         .param("algoritma", "ECDSA_P256").param("yetkili", "Ayşe Yılmaz").param("eposta", email))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("adresine gönderildi")));
