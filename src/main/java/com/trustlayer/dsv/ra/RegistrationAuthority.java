@@ -12,11 +12,13 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.security.cert.CRLReason;
 import java.security.cert.X509Certificate;
+import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -91,6 +93,7 @@ public class RegistrationAuthority {
         if (registry.all().stream().map(Institution::id).anyMatch(newId::equals)) {
             throw new IllegalArgumentException("Bu kısa kodla kayıtlı bir kurum zaten var: " + id);
         }
+        requireUniqueName(displayName);
         Stored existing = load(id);
         if (existing != null && existing.app.status() != Status.REDDEDILDI) {
             throw new IllegalArgumentException("Bu kısa kodla açık bir başvuru zaten var: " + id);
@@ -146,6 +149,8 @@ public class RegistrationAuthority {
         if (s.app.status() != Status.ONAY_BEKLIYOR) {
             throw new IllegalArgumentException("Yalnız e-postası doğrulanmış başvuru onaylanabilir.");
         }
+        // Başvurudan sonra aynı adla başka bir kurum onaylanmış olabilir.
+        requireUniqueName(s.app.displayName());
         registry.enroll(s.app.id(), s.app.displayName(), s.app.algorithm());
         Application approved = s.app.with(Status.ONAYLANDI, "");
         save(new Stored(approved, "", s.codeExpires, s.attempts));
@@ -195,6 +200,23 @@ public class RegistrationAuthority {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * Doğrulama sayfası imzalayanı adıyla gösterir; aynı adlı ikinci kurum birincinin yerine geçebilirdi.
+     * Sertifikası iptal edilmiş kurumun adı serbesttir: kurum yeni kısa kodla yeniden başvurabilsin.
+     */
+    private void requireUniqueName(String displayName) {
+        String name = normalized(displayName);
+        if (registry.all().stream().anyMatch(i -> normalized(i.displayName()).equals(name) && !isRevoked(i.id()))) {
+            throw new IllegalArgumentException("Bu adla kayıtlı bir kurum zaten var: " + displayName);
+        }
+    }
+
+    /** Büyük/küçük harf, boşluk ve ı/i farkı ayrı ad sayılmaz. */
+    private static String normalized(String name) {
+        return Normalizer.normalize(name, Normalizer.Form.NFKC).strip().replaceAll("\\s+", " ")
+                .toLowerCase(Locale.forLanguageTag("tr")).replace('ı', 'i');
     }
 
     private record Stored(Application app, String codeHash, Instant codeExpires, int attempts) {

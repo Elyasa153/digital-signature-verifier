@@ -192,6 +192,28 @@ class PadesSignatureTest {
         assertEquals(Verdict.MODIFIED, verifier.verify(tampered).verdict());
     }
 
+    /** Özetin kapsamadığı /Contents boşluğuna veri saklanamaz: ne sıfır dolguya ne de erken kapatılan alanın arkasına. */
+    @Test
+    void dataHiddenInSignatureGapIsModified() throws Exception {
+        byte[] signed = signedByDemo();
+        int[] range;
+        try (PDDocument doc = Loader.loadPDF(signed)) {
+            range = doc.getSignatureDictionaries().get(0).getByteRange();
+        }
+        byte[] padding = signed.clone();
+        padding[range[2] - 100] = 'A';
+        assertEquals(Verdict.MODIFIED, verifier.verify(padding).verdict());
+
+        byte[] entry = signed.clone();
+        byte[] injected = ">/Reason(SAHTE)".getBytes(StandardCharsets.US_ASCII);
+        Arrays.fill(entry, range[2] - 101, range[2], (byte) ' ');
+        System.arraycopy(injected, 0, entry, range[2] - 101, injected.length);
+        try (PDDocument doc = Loader.loadPDF(entry)) {
+            assertEquals("SAHTE", doc.getSignatureDictionaries().get(0).getReason());
+        }
+        assertEquals(Verdict.MODIFIED, verifier.verify(entry).verdict());
+    }
+
     /** Bizim köke bağlanmayan imza UNTRUSTED; kökün adını taklit eden sahte kök de. */
     @Test
     void signatureFromForeignRootIsUntrusted() throws Exception {

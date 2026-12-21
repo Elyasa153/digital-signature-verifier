@@ -2,6 +2,7 @@ package com.trustlayer.dsv.signature;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.PublicKey;
@@ -125,8 +126,15 @@ class PadesSignature implements PdfSigner, PdfVerifier {
         X509Certificate cert;
         Instant signedAt;
         try {
+            byte[] contents = gap(pdf, range);
+            ASN1InputStream asn1 = new ASN1InputStream(contents);
             // /Contents sabit boyutlu ayrılır, sonu sıfır dolgulu; yalnız ilk ASN.1 nesnesi CMS'tir.
-            ContentInfo info = ContentInfo.getInstance(new ASN1InputStream(signature.getContents()).readObject());
+            ContentInfo info = ContentInfo.getInstance(asn1.readObject());
+            for (byte b : asn1.readAllBytes()) {
+                if (b != 0) {
+                    return modified("İmza alanına sonradan veri eklenmiş.", k);
+                }
+            }
             byte[] signedContent = signature.getSignedContent(pdf);
             CMSSignedData cms = new CMSSignedData(new CMSProcessableByteArray(signedContent), info);
             SignerInformation signer = cms.getSignerInfos().getSigners().iterator().next();
@@ -176,6 +184,18 @@ class PadesSignature implements PdfSigner, PdfVerifier {
         }
         return new VerificationResult(Verdict.VALID, signerName, signedAt,
                 "Belge değiştirilmemiş ve tanınan bir kurum tarafından imzalanmış.", k.evidence());
+    }
+
+    /**
+     * İmzanın kapsamadığı tek yer olan ByteRange boşluğu. Tamamı {@code <onaltılık>} biçiminde /Contents değeri olmalı;
+     * aksi hâlde boşluğa özet kontrolüne takılmadan başka PDF içeriği konabilir.
+     */
+    private static byte[] gap(byte[] pdf, int[] range) {
+        if (range[2] - range[1] < 2 || pdf[range[1]] != '<' || pdf[range[2] - 1] != '>') {
+            throw new IllegalArgumentException("ByteRange boşluğu /Contents ile örtüşmüyor");
+        }
+        return HexFormat.of().parseHex(
+                new String(pdf, range[1] + 1, range[2] - range[1] - 2, StandardCharsets.ISO_8859_1));
     }
 
     /** CMS'teki imzalı signing-time; yoksa PDF imza sözlüğündeki /M (K8: zaman damgası değil). */
