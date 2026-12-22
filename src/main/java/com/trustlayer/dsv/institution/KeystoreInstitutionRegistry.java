@@ -6,6 +6,7 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -59,10 +60,20 @@ class KeystoreInstitutionRegistry implements InstitutionRegistry {
 
     @Override
     public synchronized Institution enroll(String id, String displayName, Algorithm algorithm) {
-        Path file = file(id);
-        if (Files.exists(file)) {
+        if (Files.exists(file(id))) {
             throw new IllegalArgumentException("Kurum zaten kayıtlı: " + id);
         }
+        return create(id, displayName, algorithm);
+    }
+
+    @Override
+    public synchronized Institution renew(String id) {
+        X509Certificate old = signingIdentity(id).certificate();
+        return create(id, Certificates.commonName(old), algorithmOf(old));
+    }
+
+    private Institution create(String id, String displayName, Algorithm algorithm) {
+        Path file = file(id);
         try {
             KeyPair pair = generate(algorithm);
             X500Name subject = new X500NameBuilder(BCStyle.INSTANCE)
@@ -76,9 +87,12 @@ class KeystoreInstitutionRegistry implements InstitutionRegistry {
             ks.load(null, null);
             ks.setKeyEntry(ALIAS, pair.getPrivate(), password, new Certificate[] { cert, ca.rootCertificate() });
             Files.createDirectories(dir);
-            try (OutputStream out = Files.newOutputStream(file)) {
+            // Önce yan dosyaya yazılır: yenileme yarıda kesilirse eski anahtar deposu bozulmaz.
+            Path temp = dir.resolve(id + ".p12.yeni");
+            try (OutputStream out = Files.newOutputStream(temp)) {
                 ks.store(out, password);
             }
+            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
             return new Institution(id, displayName, algorithm);
         } catch (GeneralSecurityException | OperatorCreationException e) {
             throw new IllegalStateException("Kurum kaydedilemedi: " + id, e);

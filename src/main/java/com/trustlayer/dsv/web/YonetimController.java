@@ -21,7 +21,7 @@ import com.trustlayer.dsv.ra.RegistrationAuthority;
 @Controller
 class YonetimController {
 
-    record KurumSatiri(Institution kurum, boolean iptal) {
+    record KurumSatiri(Institution kurum, boolean iptal, boolean yenilenebilir) {
     }
 
     record SebepSecenegi(String kod, String etiket) {
@@ -47,7 +47,7 @@ class YonetimController {
         model.addAttribute("basvurular", ra.applications());
         List<KurumSatiri> kurumlar = registry.all().stream()
                 .filter(i -> !i.id().startsWith("deney-"))
-                .map(i -> new KurumSatiri(i, ra.isRevoked(i.id()))).toList();
+                .map(i -> new KurumSatiri(i, ra.isRevoked(i.id()), ra.canRenew(i.id()))).toList();
         model.addAttribute("kurumlar", kurumlar);
         model.addAttribute("denetim", audit.recent(30));
         model.addAttribute("iptalSebepleri", SEBEPLER);
@@ -61,6 +61,21 @@ class YonetimController {
             // Parola yalnız bu yanıtta görünür; yönetici kuruma bant dışı (telefon, yüz yüze) iletir.
             flash.addFlashAttribute("yeniHesap", kod);
             flash.addFlashAttribute("yeniParola", accounts.createOperator(kod));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            flash.addFlashAttribute("hata", e.getMessage());
+        }
+        return "redirect:/yonetim";
+    }
+
+    /** İptal edilmiş sertifikanın yenisi. Operatör parolası da değişir: anahtarı çalan parolayı da almış olabilir. */
+    @PostMapping("/yonetim/yenile")
+    String renew(@RequestParam String kod, Principal admin, RedirectAttributes flash) {
+        try {
+            ra.renew(kod, admin.getName());
+            String password = accounts.newPassword();
+            accounts.setPassword(kod, password);
+            flash.addFlashAttribute("yeniHesap", kod);
+            flash.addFlashAttribute("yeniParola", password);
         } catch (IllegalArgumentException | IllegalStateException e) {
             flash.addFlashAttribute("hata", e.getMessage());
         }

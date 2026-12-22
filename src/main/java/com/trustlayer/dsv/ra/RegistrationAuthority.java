@@ -11,6 +11,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.security.cert.CRLReason;
+import java.security.cert.X509CRLEntry;
 import java.security.cert.X509Certificate;
 import java.text.Normalizer;
 import java.time.Duration;
@@ -32,6 +33,7 @@ import org.springframework.stereotype.Component;
 import com.trustlayer.dsv.ca.CertificateAuthority;
 import com.trustlayer.dsv.ca.IptalSebebi;
 import com.trustlayer.dsv.common.Algorithm;
+import com.trustlayer.dsv.common.Certificates;
 import com.trustlayer.dsv.institution.Institution;
 import com.trustlayer.dsv.institution.InstitutionRegistry;
 import com.trustlayer.dsv.ra.Application.Status;
@@ -181,6 +183,30 @@ public class RegistrationAuthority {
         ca.revoke(cert.getSerialNumber(), sebep);
         audit.record(actor, "IPTAL", institutionId, "seri " + cert.getSerialNumber().toString(16) + ", "
                 + IptalSebebi.etiket(sebep) + (trim(reason).isEmpty() ? "" : ", " + trim(reason)));
+    }
+
+    /**
+     * İptal edilmiş kurum sertifikasının yerine, aynı kısa kod ve adla yenisini verir. Yalnız kurumun yetkisi sürüyorsa
+     * ({@link IptalSebebi#yenilenebilir}); diğer sebeplerde kurum yeni başvuruyla yeniden doğrulanır.
+     */
+    public synchronized void renew(String institutionId, String actor) {
+        if (!canRenew(institutionId)) {
+            throw new IllegalArgumentException("Yeni sertifika yalnız \"" + IptalSebebi.etiket(CRLReason.KEY_COMPROMISE)
+                    + "\" ya da \"" + IptalSebebi.etiket(CRLReason.SUPERSEDED) + "\" sebebiyle iptalden sonra verilir: "
+                    + institutionId);
+        }
+        X509Certificate old = registry.signingIdentity(institutionId).certificate();
+        // İptalden sonra ad boşa çıkmış, başka bir kurum almış olabilir.
+        requireUniqueName(Certificates.commonName(old));
+        registry.renew(institutionId);
+        X509Certificate cert = registry.signingIdentity(institutionId).certificate();
+        audit.record(actor, "YENILEME", institutionId, "seri " + old.getSerialNumber().toString(16) + " yerine "
+                + cert.getSerialNumber().toString(16));
+    }
+
+    public boolean canRenew(String institutionId) {
+        X509CRLEntry entry = ca.currentCrl().getRevokedCertificate(registry.signingIdentity(institutionId).certificate());
+        return entry != null && IptalSebebi.yenilenebilir(entry.getRevocationReason());
     }
 
     public boolean isRevoked(String institutionId) {

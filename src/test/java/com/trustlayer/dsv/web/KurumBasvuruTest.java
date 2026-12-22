@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
@@ -38,8 +39,13 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.trustlayer.dsv.common.Algorithm;
+import com.trustlayer.dsv.document.DocumentGenerator;
+import com.trustlayer.dsv.institution.InstitutionRegistry;
 import com.trustlayer.dsv.ra.Application.Status;
 import com.trustlayer.dsv.ra.RegistrationAuthority;
+import com.trustlayer.dsv.signature.PdfSigner;
+import com.trustlayer.dsv.signature.PdfVerifier;
+import com.trustlayer.dsv.signature.Verdict;
 
 /** K11: başvuru → e-posta kodu → CA yöneticisi onayı → operatör girişi; red, iptal, rol ayrımı, parolalar. */
 @SpringBootTest
@@ -71,6 +77,18 @@ class KurumBasvuruTest {
     void resetRateLimiter() {
         rateLimiter.reset();
     }
+
+    @Autowired
+    InstitutionRegistry registry;
+
+    @Autowired
+    DocumentGenerator generator;
+
+    @Autowired
+    PdfSigner signer;
+
+    @Autowired
+    PdfVerifier verifier;
 
     static final RequestPostProcessor ADMIN = user("ca-yonetici").roles("CA_ADMIN");
 
@@ -277,5 +295,91 @@ class KurumBasvuruTest {
             r.setRemoteAddr(ip);
             return r;
         }).param("username", "ornek-hastane").param("password", password));
+    }
+
+    /** Sertifika değişince kurum aynı kodla imzalamaya devam eder; eski belgesi de geçerli kalır, eski parola kalmaz. */
+    @Test
+    void supersededCertificateIsRenewed(CapturedOutput log) throws Exception {
+        String oldPassword = enroll(log, "yenilenen");
+        byte[] before = signAs("yenilenen");
+        Thread.sleep(1100); // CRL ve damga saniye hassasiyetinde
+        assertTrue(!renewalOffered("yenilenen"));
+        ra.revoke("yenilenen", "test", CRLReason.SUPERSEDED, "");
+        assertTrue(renewalOffered("yenilenen"));
+        String newPassword = renew("yenilenen");
+        assertNotNull(newPassword);
+
+        assertTrue(!ra.isRevoked("yenilenen"));
+        assertEquals(Verdict.VALID, verifier.verify(before).verdict());
+        assertEquals(Verdict.VALID, verifier.verify(signAs("yenilenen")).verdict());
+        mvc.perform(formLogin("/login").user("yenilenen").password(oldPassword)).andExpect(unauthenticated());
+        mvc.perform(formLogin("/login").user("yenilenen").password(newPassword)).andExpect(authenticated());
+        mvc.perform(get("/yonetim").with(ADMIN)).andExpect(content().string(containsString("YENILEME")));
+    }
+
+    /** Anahtar çalındıysa yenileme eski anahtarın imzalarını kurtarmaz. */
+    @Test
+    void renewalAfterKeyCompromiseKeepsOldSignaturesRevoked(CapturedOutput log) throws Exception {
+        enroll(log, "calinan");
+        byte[] before = signAs("calinan");
+        Thread.sleep(1100);
+        ra.revoke("calinan", "test", CRLReason.KEY_COMPROMISE, "");
+        assertNotNull(renew("calinan"));
+        assertEquals(Verdict.REVOKED, verifier.verify(before).verdict());
+        assertEquals(Verdict.VALID, verifier.verify(signAs("calinan")).verdict());
+    }
+
+    @Test
+    void renewalNeedsRevocationWithContinuingAuthority(CapturedOutput log) throws Exception {
+        String password = enroll(log, "yetkisi-alinan");
+        assertNull(renew("yetkisi-alinan"), "iptal edilmemiş sertifika yenilenmez");
+        ra.revoke("yetkisi-alinan", "test", CRLReason.PRIVILEGE_WITHDRAWN, "");
+        assertTrue(!renewalOffered("yetkisi-alinan"));
+        assertNull(renew("yetkisi-alinan"), "yetkisi alınan kurum yeniden başvurmalı");
+        assertTrue(ra.isRevoked("yetkisi-alinan"));
+        mvc.perform(formLogin("/login").user("yetkisi-alinan").password(password)).andExpect(authenticated());
+        mvc.perform(post("/yonetim/yenile").with(csrf()).with(user("ornek-hastane").roles("INSTITUTION"))
+                .param("kod", "yetkisi-alinan")).andExpect(status().isForbidden());
+    }
+
+    /** İptalden sonra adı başka kurum aldıysa eski kurum yenilenemez: iki kurum aynı adla imzalayamaz. */
+    @Test
+    void renewalIsRejectedWhenNameWasTaken(CapturedOutput log) throws Exception {
+        for (String id : new String[] { "ad-eski", "ad-yeni" }) {
+            ra.apply(id, "Adı Alınan Kurum", Algorithm.ECDSA_P256, "X", "x@ad.example");
+            ra.confirm(id, code(log, id));
+        }
+        ra.approve("ad-eski", "test");
+        ra.revoke("ad-eski", "test", CRLReason.SUPERSEDED, "");
+        ra.approve("ad-yeni", "test");
+        assertThrows(IllegalArgumentException.class, () -> ra.renew("ad-eski", "test"));
+        assertTrue(ra.isRevoked("ad-eski"));
+    }
+
+    private String enroll(CapturedOutput log, String id) throws Exception {
+        ra.apply(id, "Kurum " + id, Algorithm.ECDSA_P256, "X", "x@" + id + ".example");
+        ra.confirm(id, code(log, id));
+        return passwordFrom("/yonetim/onay", id);
+    }
+
+    /** Yönetim sayfasında bu kurumun satırında yenileme düğmesi var mı? */
+    private boolean renewalOffered(String id) throws Exception {
+        String page = mvc.perform(get("/yonetim").with(ADMIN)).andReturn().getResponse().getContentAsString();
+        return Pattern.compile("action=\"/yonetim/yenile\">(?:(?!</form>).)*value=\"" + Pattern.quote(id) + "\"",
+                Pattern.DOTALL).matcher(page).find();
+    }
+
+    private String renew(String id) throws Exception {
+        return passwordFrom("/yonetim/yenile", id);
+    }
+
+    private String passwordFrom(String path, String id) throws Exception {
+        return (String) mvc.perform(post(path).with(csrf()).with(ADMIN).param("kod", id))
+                .andExpect(redirectedUrl("/yonetim")).andReturn().getFlashMap().get("yeniParola");
+    }
+
+    private byte[] signAs(String id) {
+        return signer.sign(generator.generate("ornek-hastane", "saglik-raporu", "SR-2026-0101").pdf(),
+                registry.signingIdentity(id));
     }
 }

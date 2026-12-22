@@ -18,7 +18,7 @@
     <div class="uyari" th:if="${yeniParola}">
         <span class="ik ik-unlem" aria-hidden="true"></span>
         <span>
-            <strong th:text="${yeniHesap}"></strong> onaylandı ve sertifikası verildi. Operatör parolası:
+            <strong th:text="${yeniHesap}"></strong> için sertifika verildi. Yeni operatör parolası:
             <code th:text="${yeniParola}"></code>
             <small>Yalnız bir kez gösterilir. Kuruma e-posta dışında bir kanaldan (telefon, yüz yüze) iletin.</small>
         </span>
@@ -73,6 +73,10 @@
                         </select>
                         <input name="gerekce" placeholder="Not (isteğe bağlı)" maxlength="200">
                         <button type="submit" class="tehlike">İptal et</button>
+                    </form>
+                    <form th:if="${k.yenilenebilir()}" method="post" th:action="@{/yonetim/yenile}">
+                        <input type="hidden" name="kod" th:value="${k.kurum().id()}">
+                        <button type="submit">Yeni sertifika ver</button>
                     </form>
                 </td>
             </tr>
