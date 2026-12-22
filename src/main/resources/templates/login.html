@@ -13,6 +13,7 @@
     <p class="giris">Belge üretim paneline erişmek için kurum hesabınızla giriş yapın.</p>
 
     <p class="hata" th:if="${param.error}">Kurum kullanıcı adı veya parola hatalı.</p>
+    <p class="hata" th:if="${param.sinir}">Çok fazla hatalı deneme yapıldı. Lütfen 10 dakika sonra tekrar deneyin.</p>
     <p class="uyari" th:if="${param.cikis}"><span class="ik ik-tamam" aria-hidden="true"></span>Oturumunuz güvenli bir şekilde kapatıldı.</p>
 
     <form class="kutu" method="post" th:action="@{/login}">

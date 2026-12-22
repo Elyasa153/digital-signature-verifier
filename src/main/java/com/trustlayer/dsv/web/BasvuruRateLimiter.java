@@ -11,7 +11,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * /basvuru için IP başına kayan pencere hız sınırı: 10 dakikada en fazla 5 başvuru.
+ * IP başına kayan pencere hız sınırı. Bean olan örnek /basvuru içindir (10 dakikada en fazla 5 başvuru);
+ * SecurityConfig aynı sınıfı /login için kendi sınırıyla kullanır.
  */
 @Component
 class BasvuruRateLimiter {
@@ -21,6 +22,7 @@ class BasvuruRateLimiter {
 
     private final ConcurrentHashMap<String, Deque<Instant>> hits = new ConcurrentHashMap<>();
     private final Clock clock;
+    private final int maxRequests;
 
     @Autowired
     BasvuruRateLimiter() {
@@ -28,12 +30,17 @@ class BasvuruRateLimiter {
     }
 
     BasvuruRateLimiter(Clock clock) {
+        this(clock, MAX_REQUESTS);
+    }
+
+    BasvuruRateLimiter(Clock clock, int maxRequests) {
         this.clock = clock;
+        this.maxRequests = maxRequests;
     }
 
     /** Sınır aşılmadıysa isteği kaydeder ve true döner; aşıldıysa false. */
     boolean tryAcquire(String ip) {
-        String key = (ip == null || ip.isBlank()) ? "unknown" : ip;
+        String key = key(ip);
         Instant now = clock.instant();
         Instant cutoff = now.minus(WINDOW);
 
@@ -45,13 +52,25 @@ class BasvuruRateLimiter {
         // compute aynı anahtar için atomik çalışır: eşzamanlı istekler sınırı birlikte aşamaz.
         hits.compute(key, (k, ts) -> {
             Deque<Instant> q = ts == null ? new ArrayDeque<>() : ts;
-            if (q.size() < MAX_REQUESTS) {
+            if (q.size() < maxRequests) {
                 q.addLast(now);
                 allowed[0] = true;
             }
             return q;
         });
         return allowed[0];
+    }
+
+    /** Son kaydı geri alır: başarılı giriş sınırdan düşmez, önceki hatalı denemeler sayılmaya devam eder. */
+    void release(String ip) {
+        hits.computeIfPresent(key(ip), (k, ts) -> {
+            ts.pollLast();
+            return ts.isEmpty() ? null : ts;
+        });
+    }
+
+    private static String key(String ip) {
+        return (ip == null || ip.isBlank()) ? "unknown" : ip;
     }
 
     /** Pencereden eski kayıtları atar; kuyruk boşaldıysa null döner (anahtar tablodan silinir). */

@@ -8,6 +8,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -16,6 +17,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import com.trustlayer.dsv.common.Algorithm;
 import com.trustlayer.dsv.ra.Application;
 import com.trustlayer.dsv.ra.RegistrationAuthority;
+import com.trustlayer.dsv.ra.VerificationCodeSender;
 
 /** Kurum başvurusu (K11 adım 1-2): hesapsız form → e-posta kodu → CA yöneticisi onayı bekler. */
 @Controller
@@ -24,11 +26,20 @@ class BasvuruController {
     private final RegistrationAuthority ra;
     private final AccountStore accounts;
     private final BasvuruRateLimiter rateLimiter;
+    private final VerificationCodeSender codeSender;
 
-    BasvuruController(RegistrationAuthority ra, AccountStore accounts, BasvuruRateLimiter rateLimiter) {
+    BasvuruController(RegistrationAuthority ra, AccountStore accounts, BasvuruRateLimiter rateLimiter,
+            VerificationCodeSender codeSender) {
         this.ra = ra;
         this.accounts = accounts;
         this.rateLimiter = rateLimiter;
+        this.codeSender = codeSender;
+    }
+
+    /** "Kod günlüğe yazılır" notu yalnız e-posta sunucusu yokken görünür. */
+    @ModelAttribute("demoEposta")
+    boolean demoEmail() {
+        return codeSender.demo();
     }
 
     @GetMapping("/basvuru")

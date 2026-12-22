@@ -21,6 +21,7 @@ Parolalar repoda tutulmaz, ortam değişkenlerinden okunur:
 | --- | --- | --- |
 | `DSV_KEYSTORE_PASSWORD` | CA ve kurum anahtar dosyalarını (.p12) korur | Örnek kurumlar kaydedilmez, panel imzalayamaz |
 | `DSV_ADMIN_PASSWORD` | CA yöneticisi (`ca-yonetici`) girişi | Her açılışta rastgele üretilip günlüğe yazılır |
+| `DSV_BASE_URL` | QR kodun ve CRL adresinin başı, ör. `http://192.168.1.20:8080` | `http://localhost:8080`; QR telefonda açılmaz |
 | `DSV_DEMO_PASSWORD` | Örnek kurum operatörleri (`ornek-universite`, `ornek-hastane`) | Her açılışta rastgele üretilip günlüğe yazılır |
 
 Örnek (PowerShell):
@@ -29,6 +30,9 @@ Parolalar repoda tutulmaz, ortam değişkenlerinden okunur:
 $env:DSV_KEYSTORE_PASSWORD="..."; $env:DSV_ADMIN_PASSWORD="..."; $env:DSV_DEMO_PASSWORD="..."
 .\mvnw.cmd spring-boot:run
 ```
+
+QR'ı telefondan okutmak için `DSV_BASE_URL` bilgisayarın ağ adresine ayarlanır, telefon aynı ağda olmalıdır. Adres
+belge üretilirken QR'a yazılır; değiştirince belgeyi yeniden üretin.
 
 Anahtarlar, CA dosyaları, CRL, başvurular ve denetim kaydı `runtime/` klasöründe tutulur; klasör `.gitignore`'dadır.
 Sıfırdan başlamak için sunucuyu kapatıp `runtime/` klasörünü silmek yeterlidir.
@@ -92,7 +96,8 @@ SMTP hatasında başvuru kaydedilmez, kullanıcı aynı kısa kodla yeniden baş
 
 Sistem nginx gibi bir ters vekil arkasında çalışıyorsa hız sınırı istemci adresini `X-Forwarded-For` başlığından
 okur (`server.forward-headers-strategy=native`). Tomcat bu başlığa yalnız yerel ağ ve loopback adreslerinden gelen
-isteklerde güvenir. Hız sınırı sayaçları bellekte tutulur; sunucu yeniden başlatılınca sıfırlanır.
+isteklerde güvenir. `/login` için sınır IP başına 10 dakikada 10 hatalı
+denemedir. Hız sınırı sayaçları bellekte tutulur; sunucu yeniden başlatılınca sıfırlanır.
 
 ## Başarım deneyi (FR-10)
 

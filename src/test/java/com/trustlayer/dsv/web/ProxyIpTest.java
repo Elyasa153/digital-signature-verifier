@@ -51,6 +51,7 @@ class ProxyIpTest {
         HttpResponse<String> other = apply("203.0.113.8", "vekil-b-1");
         assertEquals(200, other.statusCode(), "vekil arkasındaki başka istemci sınıra takılmamalı");
         assertTrue(other.body().contains("adresine gönderildi"), other.body());
+        assertTrue(other.body().contains("sunucu günlüğüne yazılır"), "e-posta sunucusu yokken demo notu görünmeli");
     }
 
     private HttpResponse<String> apply(String clientIp, String kod) throws Exception {

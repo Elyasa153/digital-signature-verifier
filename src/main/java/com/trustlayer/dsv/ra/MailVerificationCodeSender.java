@@ -37,8 +37,13 @@ class MailVerificationCodeSender implements VerificationCodeSender {
     }
 
     @Override
+    public boolean demo() {
+        return mailHost.isEmpty() || mailSender == null;
+    }
+
+    @Override
     public void send(String email, String institutionId, String code) {
-        if (!mailHost.isEmpty() && mailSender != null) {
+        if (!demo()) {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(from);
             message.setTo(email);
