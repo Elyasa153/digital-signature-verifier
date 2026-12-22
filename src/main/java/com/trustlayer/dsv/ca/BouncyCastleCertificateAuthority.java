@@ -99,15 +99,23 @@ class BouncyCastleCertificateAuthority implements CertificateAuthority {
 
     @Override
     public X509Certificate issue(PKCS10CertificationRequest csr, String institutionId) {
-        return issue(csr, institutionId, false);
+        return issue(csr, institutionId, csr.getSubject(), false);
+    }
+
+    @Override
+    public X509Certificate issue(PKCS10CertificationRequest csr, String institutionId, String displayName) {
+        X500Name subject = new X500NameBuilder(BCStyle.INSTANCE).addRDN(BCStyle.C, "TR")
+                .addRDN(BCStyle.O, displayName).addRDN(BCStyle.CN, displayName).build();
+        return issue(csr, institutionId, subject, false);
     }
 
     @Override
     public X509Certificate issueTimestamping(PKCS10CertificationRequest csr) {
-        return issue(csr, "zaman damgası", true);
+        return issue(csr, "zaman damgası", csr.getSubject(), true);
     }
 
-    private synchronized X509Certificate issue(PKCS10CertificationRequest csr, String owner, boolean timestamping) {
+    private synchronized X509Certificate issue(PKCS10CertificationRequest csr, String owner, X500Name subject,
+            boolean timestamping) {
         loadOrCreateRoot();
         try {
             // CSR'ı imzalayan, içindeki açık anahtarın sahibi olmalı (K4).
@@ -120,7 +128,7 @@ class BouncyCastleCertificateAuthority implements CertificateAuthority {
             Instant now = Instant.now();
             X509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(rootCert, serial(),
                     Date.from(now.minus(CLOCK_SKEW)), Date.from(now.plus(INSTITUTION_VALIDITY)),
-                    request.getSubject(), publicKey);
+                    subject, publicKey);
             JcaX509ExtensionUtils ext = new JcaX509ExtensionUtils();
             // Kurum sertifikası başka sertifika imzalayamaz.
             builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(false));

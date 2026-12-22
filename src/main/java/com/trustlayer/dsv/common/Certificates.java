@@ -1,6 +1,8 @@
 package com.trustlayer.dsv.common;
 
+import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
+import java.util.Base64;
 
 import org.bouncycastle.asn1.x500.RDN;
 import org.bouncycastle.asn1.x500.X500Name;
@@ -10,6 +12,16 @@ import org.bouncycastle.asn1.x500.style.IETFUtils;
 public final class Certificates {
 
     private Certificates() {
+    }
+
+    public static String toPem(X509Certificate cert) {
+        try {
+            return "-----BEGIN CERTIFICATE-----\n"
+                    + Base64.getMimeEncoder(64, new byte[] { '\n' }).encodeToString(cert.getEncoded())
+                    + "\n-----END CERTIFICATE-----\n";
+        } catch (CertificateEncodingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Sertifika sahibinin adı (CN). İmzalayan adı koda gömülmez, buradan okunur. */

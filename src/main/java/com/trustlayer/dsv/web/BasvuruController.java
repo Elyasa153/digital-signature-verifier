@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import com.trustlayer.dsv.common.Algorithm;
@@ -51,6 +52,7 @@ class BasvuruController {
     @PostMapping("/basvuru")
     String apply(@RequestParam String kod, @RequestParam String ad, @RequestParam(required = false) Algorithm algoritma,
             @RequestParam String yetkili, @RequestParam String eposta,
+            @RequestParam(required = false) MultipartFile csr,
             HttpServletRequest request, HttpServletResponse response, Model model) {
         model.addAttribute("algoritmalar", Algorithm.values());
         if (!rateLimiter.tryAcquire(request.getRemoteAddr())) {
@@ -63,7 +65,7 @@ class BasvuruController {
             if (accounts.exists(kod.trim())) {
                 throw new IllegalArgumentException("Bu kısa kod kullanılamaz: " + kod.trim());
             }
-            Application app = ra.apply(kod, ad, algoritma, yetkili, eposta);
+            Application app = ra.apply(kod, ad, algoritma, yetkili, eposta, CsrDosyasi.oku(csr));
             model.addAttribute("basvuru", app);
         } catch (IllegalArgumentException e) {
             model.addAttribute("hata", e.getMessage());

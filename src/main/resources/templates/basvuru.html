@@ -48,7 +48,7 @@
         <button type="submit">Kodu doğrula</button>
     </form>
 
-    <form class="kutu" th:if="${basvuru == null and kodBekleyen == null and onayBekliyor == null}" method="post" th:action="@{/basvuru}">
+    <form class="kutu" th:if="${basvuru == null and kodBekleyen == null and onayBekliyor == null}" method="post" enctype="multipart/form-data" th:action="@{/basvuru}">
         <label>Kurum adı
             <input name="ad" required maxlength="100" th:value="${girdi?.ad()}" placeholder="ör. Örnek Belediyesi">
         </label>
@@ -66,6 +66,10 @@
         </label>
         <label>Kurumsal e-posta
             <input type="email" name="eposta" required maxlength="200" th:value="${girdi?.eposta()}">
+        </label>
+        <label>Sertifika isteği (.csr) <span class="ipucu">isteğe bağlı: gizli anahtarınız kendi bilgisayarınızda kalsın
+            istiyorsanız. Algoritma dosyadan okunur. Boş bırakırsanız anahtar sunucuda üretilir.</span>
+            <input type="file" name="csr" accept=".csr,.pem">
         </label>
         <button type="submit">Başvur</button>
     </form>

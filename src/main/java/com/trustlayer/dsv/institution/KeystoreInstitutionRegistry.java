@@ -4,31 +4,29 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
-import java.security.KeyPairGenerator;
 import java.security.KeyStore;
+import java.security.MessageDigest;
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.security.cert.Certificate;
+import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
-import java.security.interfaces.RSAPublicKey;
-import java.security.spec.ECGenParameterSpec;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import org.bouncycastle.asn1.x500.X500Name;
-import org.bouncycastle.asn1.x500.X500NameBuilder;
-import org.bouncycastle.asn1.x500.style.BCStyle;
 import org.bouncycastle.operator.OperatorCreationException;
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.bouncycastle.pkcs.PKCS10CertificationRequest;
-import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -39,7 +37,8 @@ import com.trustlayer.dsv.common.SigningIdentity;
 
 /**
  * Kurum anahtarları {@code <runtime>/institutions/<id>.p12} içinde, parolalı (K5).
- * Gizli anahtar bu sınıftan çıkmaz; CA yalnızca CSR görür (K4).
+ * Anahtarını kendi üreten kurumun yalnız sertifikası {@code <id>.pem} olarak durur.
+ * CA yalnızca CSR görür (K4).
  */
 @Component
 class KeystoreInstitutionRegistry implements InstitutionRegistry {
@@ -60,28 +59,90 @@ class KeystoreInstitutionRegistry implements InstitutionRegistry {
 
     @Override
     public synchronized Institution enroll(String id, String displayName, Algorithm algorithm) {
-        if (Files.exists(file(id))) {
+        requireNew(id);
+        return create(id, displayName, algorithm);
+    }
+
+    @Override
+    public synchronized Institution enroll(String id, String displayName, PKCS10CertificationRequest csr) {
+        requireNew(id);
+        return certify(id, displayName, csr);
+    }
+
+    private void requireNew(String id) {
+        if (Files.exists(file(id)) || Files.exists(certFile(id))) {
             throw new IllegalArgumentException("Kurum zaten kayıtlı: " + id);
         }
-        return create(id, displayName, algorithm);
     }
 
     @Override
     public synchronized Institution renew(String id) {
         X509Certificate old = signingIdentity(id).certificate();
-        return create(id, Certificates.commonName(old), algorithmOf(old));
+        return create(id, Certificates.commonName(old), AnahtarIstegi.algorithmOf(old.getPublicKey()));
+    }
+
+    @Override
+    public synchronized Institution renew(String id, PKCS10CertificationRequest csr) {
+        if (holdsKey(id)) {
+            throw new IllegalArgumentException("Bu kurumun anahtarı sunucuda üretilir: " + id);
+        }
+        return certify(id, Certificates.commonName(certificate(id)), csr);
+    }
+
+    private Institution certify(String id, String displayName, PKCS10CertificationRequest csr) {
+        requireUnusedKey(csr);
+        X509Certificate cert = ca.issue(csr, id, displayName);
+        try {
+            Files.createDirectories(dir);
+            // Anahtar önce "kullanıldı" yazılır: yarıda kesilirse en kötü ihtimalle kurum yeni anahtar üretir.
+            Files.writeString(usedKeys(), fingerprint(cert.getPublicKey()) + "\n", StandardCharsets.US_ASCII,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            Path temp = dir.resolve(id + ".pem.yeni");
+            Files.writeString(temp, Certificates.toPem(cert), StandardCharsets.US_ASCII);
+            Files.move(temp, certFile(id), StandardCopyOption.REPLACE_EXISTING);
+            return new Institution(id, displayName, AnahtarIstegi.algorithmOf(cert.getPublicKey()));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
+    public synchronized void requireUnusedKey(PKCS10CertificationRequest csr) {
+        PublicKey key = AnahtarIstegi.publicKey(csr);
+        String print = fingerprint(key);
+        try {
+            if (Files.exists(usedKeys()) && Files.readAllLines(usedKeys()).contains(print)
+                    || all().stream().anyMatch(i -> fingerprint(certificate(i.id()).getPublicKey()).equals(print))) {
+                throw new IllegalArgumentException("Bu anahtar daha önce kullanılmış. Yeni bir anahtar üretin.");
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
+    public synchronized boolean holdsKey(String institutionId) {
+        return Files.exists(file(institutionId));
+    }
+
+    @Override
+    public synchronized X509Certificate certificate(String institutionId) {
+        Path pem = certFile(institutionId);
+        if (!Files.exists(pem)) {
+            return signingIdentity(institutionId).certificate();
+        }
+        try (InputStream in = Files.newInputStream(pem)) {
+            return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(in);
+        } catch (GeneralSecurityException | IOException e) {
+            throw new IllegalStateException("Kurum sertifikası okunamadı: " + institutionId, e);
+        }
     }
 
     private Institution create(String id, String displayName, Algorithm algorithm) {
         Path file = file(id);
         try {
-            KeyPair pair = generate(algorithm);
-            X500Name subject = new X500NameBuilder(BCStyle.INSTANCE)
-                    .addRDN(BCStyle.C, "TR").addRDN(BCStyle.O, displayName).addRDN(BCStyle.CN, displayName).build();
-            PKCS10CertificationRequest csr = new JcaPKCS10CertificationRequestBuilder(subject, pair.getPublic())
-                    .build(new JcaContentSignerBuilder(signatureAlgorithm(algorithm)).build(pair.getPrivate()));
-
-            X509Certificate cert = ca.issue(csr, id);
+            KeyPair pair = AnahtarIstegi.generate(algorithm);
+            X509Certificate cert = ca.issue(AnahtarIstegi.request(pair, displayName), id, displayName);
 
             KeyStore ks = KeyStore.getInstance("PKCS12");
             ks.load(null, null);
@@ -121,10 +182,11 @@ class KeystoreInstitutionRegistry implements InstitutionRegistry {
         }
         List<Institution> result = new ArrayList<>();
         try (Stream<Path> files = Files.list(dir)) {
-            for (Path f : files.filter(p -> p.toString().endsWith(".p12")).sorted().toList()) {
-                String id = f.getFileName().toString().replace(".p12", "");
-                X509Certificate cert = signingIdentity(id).certificate();
-                result.add(new Institution(id, Certificates.commonName(cert), algorithmOf(cert)));
+            for (Path f : files.filter(p -> p.toString().endsWith(".p12") || p.toString().endsWith(".pem")).sorted().toList()) {
+                String id = f.getFileName().toString().replaceFirst("\\.(p12|pem)$", "");
+                X509Certificate cert = certificate(id);
+                result.add(new Institution(id, Certificates.commonName(cert),
+                        AnahtarIstegi.algorithmOf(cert.getPublicKey())));
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -157,34 +219,19 @@ class KeystoreInstitutionRegistry implements InstitutionRegistry {
         return dir.resolve(id + ".p12");
     }
 
-    private static KeyPair generate(Algorithm algorithm) throws GeneralSecurityException {
-        KeyPairGenerator gen;
-        switch (algorithm) {
-            case RSA_2048 -> {
-                gen = KeyPairGenerator.getInstance("RSA");
-                gen.initialize(2048);
-            }
-            case RSA_3072 -> {
-                gen = KeyPairGenerator.getInstance("RSA");
-                gen.initialize(3072);
-            }
-            case ECDSA_P256 -> {
-                gen = KeyPairGenerator.getInstance("EC");
-                gen.initialize(new ECGenParameterSpec("secp256r1"));
-            }
-            default -> throw new IllegalArgumentException("Desteklenmeyen algoritma: " + algorithm);
-        }
-        return gen.generateKeyPair();
+    private Path certFile(String id) {
+        return file(id).resolveSibling(id + ".pem");
     }
 
-    private static String signatureAlgorithm(Algorithm algorithm) {
-        return algorithm == Algorithm.ECDSA_P256 ? "SHA256withECDSA" : "SHA256withRSA";
+    private Path usedKeys() {
+        return dir.resolve("kullanilan-anahtarlar.txt");
     }
 
-    private static Algorithm algorithmOf(X509Certificate cert) {
-        if (cert.getPublicKey() instanceof RSAPublicKey rsa) {
-            return rsa.getModulus().bitLength() > 2048 ? Algorithm.RSA_3072 : Algorithm.RSA_2048;
+    private static String fingerprint(PublicKey key) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(key.getEncoded()));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
         }
-        return Algorithm.ECDSA_P256;
     }
 }
