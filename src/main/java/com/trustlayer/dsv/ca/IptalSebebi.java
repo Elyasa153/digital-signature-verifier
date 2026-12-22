@@ -24,6 +24,14 @@ public final class IptalSebebi {
         };
     }
 
+    /**
+     * Kurum başvurmadan yeni sertifika alabilir mi? Yalnız kurumun yetkisi sürüyorsa: anahtar ya da sertifika
+     * değişiyordur. Yetkisi alınan, kapanan ya da bilgisi değişen kurum yeniden başvurur ve doğrulanır.
+     */
+    public static boolean yenilenebilir(CRLReason reason) {
+        return reason == CRLReason.KEY_COMPROMISE || reason == CRLReason.SUPERSEDED;
+    }
+
     public static String etiket(CRLReason reason) {
         return switch (reason) {
             case KEY_COMPROMISE -> "Gizli anahtar ele geçirildi";

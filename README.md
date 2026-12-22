@@ -46,7 +46,7 @@ Sıfırdan başlamak için sunucuyu kapatıp `runtime/` klasörünü silmek yete
 | `/basvuru` | herkes | Kurum başvurusu, e-posta doğrulama kodu (IP başına 10 dakikada en fazla 5 başvuru) |
 | `/panel` | kurum operatörü | Kayıtlı verilerden belge üretme ve imzalı indirme |
 | `/panel/sablon` | kurum operatörü | Kurumun kendi belge şablonunu yüklemesi |
-| `/yonetim` | CA yöneticisi | Başvuru onayı/reddi, kurum sertifikası iptali |
+| `/yonetim` | CA yöneticisi | Başvuru onayı/reddi, kurum sertifikası iptali ve yenilenmesi |
 | `/crl` | herkes | Sertifika iptal listesi (CRL) |
 | `/tsa` | herkes | Zaman damgası otoritesi (RFC 3161, `application/timestamp-query`) |
 | `/kok-sertifika` | herkes | Kök sertifika (PEM), dış doğrulayıcılar için |
@@ -73,6 +73,10 @@ otoritesine (TSA) damgalatılıp damga imzanın içine gömülür (PAdES B-T). S
 | --- | --- | --- |
 | Kurum bilgisi değişti, yeni sertifika, faaliyet durdu, yetki geri alındı | geçerli | iptal edilmiş |
 | Gizli anahtar ele geçirildi (çalınma anı bilinmez) | iptal edilmiş | iptal edilmiş |
+
+Yalnız "yeni sertifika" ve "gizli anahtar ele geçirildi" iptallerinden sonra
+CA yöneticisi `/yonetim`'den aynı kuruma yeni sertifika verebilir; operatör parolası da yenilenir. Diğer sebeplerde kurum
+yeniden başvurur.
 
 Dışarıdan denemek için:
 
