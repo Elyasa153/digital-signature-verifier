@@ -64,6 +64,25 @@ edilmiş, elektronik imza yok.
 Örnek kurumlar (`ornek-universite` RSA-2048, `ornek-hastane` ECDSA P-256) ilk açılışta 1-2. adımlar atlanarak
 hazır kaydedilir.
 
+## Gizli anahtar kurumda
+
+Kurum isterse gizli anahtarını hiç vermez: anahtarı kendi bilgisayarında üretir, başvuruya yalnız sertifika isteğini
+(CSR) yükler. Sunucuda sadece sertifikası durur; belgeyi panelden imzasız indirip kendi bilgisayarında imzalar.
+Araç, sunucuyla aynı jar'dır (`./mvnw -DskipTests package`, dosya `target/` içinde):
+
+```
+java -jar trustlayer.jar anahtar --ad "Örnek Belediye"          # kurum.p12 (gizli) + kurum.csr
+# /basvuru formuna kurum.csr yüklenir; onaydan sonra /panel'den kurum.pem indirilir
+java -jar trustlayer.jar imzala --anahtar kurum.p12 --sertifika kurum.pem --sunucu http://localhost:8080 --belge belge.pdf
+```
+
+Anahtar parolası `DSV_KURUM_PAROLA` değişkeninden okunur, yoksa sorulur. Sunucuya yalnız imza değerinin özeti gider
+(zaman damgası için). Sertifikadaki ad CSR'dan değil, onaylanan başvurudan gelir. Bir kez kullanılmış anahtarla yeni
+sertifika alınamaz.
+
+CSR yüklemeyen kurumun anahtarı sunucuda üretilir ve saklanır (örnek kurumlar böyledir); bu durumda sunucuyu ele geçiren
+o kurum adına imza atabilir.
+
 ## Zaman damgası (RFC 3161)
 
 İmza zamanını imzalayan kurumun kendisi yazar, tek başına kanıt değildir. Bu yüzden imza değeri zaman damgası
@@ -123,5 +142,6 @@ python scripts/deney_grafik.py                               # target/deney/graf
 | `tsa` | Zaman damgası otoritesi (RFC 3161) |
 | `institution` | Kurum anahtarları (.p12) ve kayıt |
 | `ra` | Kayıt otoritesi: başvuru, e-posta doğrulama, onay, denetim kaydı |
+| `arac` | Kurumun bilgisayarında çalışan komut satırı aracı: anahtar üretimi, imzalama |
 | `web` | Sayfalar, güvenlik ayarları, hız sınırı |
 | `experiment` | Başarım deneyi |

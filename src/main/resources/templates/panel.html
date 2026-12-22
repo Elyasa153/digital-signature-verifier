@@ -15,8 +15,8 @@
     </p>
     <ol class="adimlar">
         <li>1 · Şablondan üret</li>
-        <li>2 · Kurum anahtarıyla imzala</li>
-        <li>3 · İndir</li>
+        <li th:text="${anahtarKurumda} ? '2 · İmzasız indir' : '2 · Kurum anahtarıyla imzala'"></li>
+        <li th:text="${anahtarKurumda} ? '3 · Kendi bilgisayarında imzala' : '3 · İndir'"></li>
     </ol>
 
     <p class="uyari" th:if="${bilgi}"><span class="ik ik-tamam" aria-hidden="true"></span><span th:text="${bilgi}"></span></p>
@@ -37,7 +37,7 @@
         <label>Kayıt no <span class="ipucu"></span>
             <input name="kayitNo" required>
         </label>
-        <button type="submit">İmzalı belgeyi üret ve indir</button>
+        <button type="submit" th:text="${anahtarKurumda} ? 'İmzasız belgeyi üret ve indir' : 'İmzalı belgeyi üret ve indir'"></button>
     </form>
     <figure class="onizleme" aria-hidden="true">
         <div class="not kucuk">
@@ -55,9 +55,14 @@
                 </div>
             </div>
         </div>
-        <figcaption>Üretilecek belge: kurum anahtarıyla imzalanır, QR doğrulama sayfasını açar.</figcaption>
+        <figcaption th:text="${anahtarKurumda} ? 'Belge imzasız iner; imza aracıyla kendi bilgisayarınızda imzalarsınız.' : 'Üretilecek belge: kurum anahtarıyla imzalanır, QR doğrulama sayfasını açar.'"></figcaption>
     </figure>
     </div>
+    <p class="uyari" th:if="${anahtarKurumda}">
+        <span class="ik ik-unlem" aria-hidden="true"></span>
+        <span>Gizli anahtarınız bu sunucuda değil. İmza aracı için
+            <a th:href="@{/panel/sertifika}">sertifikanızı indirin (kurum.pem)</a>.</span>
+    </p>
     <p class="ek-baglanti" th:if="${kurumId}"><a th:href="@{/panel/sablon}">Yeni belge türü yükle</a></p>
 
     <form class="cikis" method="post" th:action="@{/logout}">

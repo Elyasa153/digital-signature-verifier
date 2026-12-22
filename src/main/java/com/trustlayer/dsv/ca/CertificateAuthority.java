@@ -22,6 +22,12 @@ public interface CertificateAuthority {
      */
     X509Certificate issue(PKCS10CertificationRequest csr, String institutionId);
 
+    /**
+     * Anahtarını kendi üreten kurum için: ad CSR'dan değil, onaylanan başvurudan gelir. Yoksa kurum isteğe başka bir
+     * kurumun adını yazıp o adla sertifika alabilirdi.
+     */
+    X509Certificate issue(PKCS10CertificationRequest csr, String institutionId, String displayName);
+
     /** Zaman damgası otoritesinin sertifikası: yalnız damga imzalayabilir (kritik EKU timeStamping, RFC 3161 §2.3). */
     X509Certificate issueTimestamping(PKCS10CertificationRequest csr);
 

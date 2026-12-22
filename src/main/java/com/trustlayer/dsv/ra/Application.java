@@ -6,7 +6,12 @@ import com.trustlayer.dsv.common.Algorithm;
 
 /** Kurum başvurusu (K11). {@code id} onaydan sonra kurum kimliği ve operatör kullanıcı adı olur. */
 public record Application(String id, String displayName, Algorithm algorithm, String contactName, String email,
-        Status status, Instant createdAt, String note) {
+        Status status, Instant createdAt, String note, String csr) {
+
+    /** Gizli anahtar kurumda mı kalıyor? O zaman başvuru kurumun kendi sertifika isteğini taşır. */
+    public boolean ownKey() {
+        return !csr.isEmpty();
+    }
 
     public enum Status {
         /** E-postaya gönderilen tek kullanımlık kod bekleniyor (bant dışı doğrulama). */
@@ -29,6 +34,6 @@ public record Application(String id, String displayName, Algorithm algorithm, St
     }
 
     Application with(Status newStatus, String newNote) {
-        return new Application(id, displayName, algorithm, contactName, email, newStatus, createdAt, newNote);
+        return new Application(id, displayName, algorithm, contactName, email, newStatus, createdAt, newNote, csr);
     }
 }

@@ -21,6 +21,8 @@ import org.springframework.web.servlet.ModelAndView;
 
 import com.trustlayer.dsv.document.DocumentGenerator;
 import com.trustlayer.dsv.document.GeneratedDocument;
+import com.trustlayer.dsv.ca.CertificateAuthority;
+import com.trustlayer.dsv.common.Certificates;
 import com.trustlayer.dsv.common.SigningIdentity;
 import com.trustlayer.dsv.institution.InstitutionRegistry;
 import com.trustlayer.dsv.ra.RegistrationAuthority;
@@ -39,10 +41,12 @@ class PanelController {
     private final DocumentGenerator generator;
     private final InstitutionRegistry institutions;
     private final PdfSigner signer;
+    private final CertificateAuthority ca;
     private final RegistrationAuthority ra;
 
     PanelController(DocumentGenerator generator, InstitutionRegistry institutions, PdfSigner signer,
-            RegistrationAuthority ra) {
+            RegistrationAuthority ra, CertificateAuthority ca) {
+        this.ca = ca;
         this.generator = generator;
         this.institutions = institutions;
         this.signer = signer;
@@ -83,13 +87,37 @@ class PanelController {
             throw new AccessDeniedException("Kurumun sertifikası iptal edilmiş; belge imzalanamaz.");
         }
         GeneratedDocument doc = generator.generate(requestedInstitution, parts[1], kayitNo.trim());
+        if (ownKey(requestedInstitution)) {
+            // Gizli anahtar burada yok: kurum belgeyi indirip kendi bilgisayarında imzalar (KurumAraci).
+            return pdf(doc.pdf(), parts[1] + "-" + doc.documentId() + "-imzasiz.pdf");
+        }
         SigningIdentity identity = institutions.signingIdentity(requestedInstitution);
         byte[] signed = signer.sign(doc.pdf(), identity);
+        return pdf(signed, parts[1] + "-" + doc.documentId() + ".pdf");
+    }
+
+    /** Anahtarını kendi tutan kurum için imza aracının istediği dosya: kurum sertifikası, ardından kök. */
+    @GetMapping("/panel/sertifika")
+    ResponseEntity<String> certificate(Principal principal) {
+        String pem = Certificates.toPem(institutions.certificate(principal.getName()))
+                + Certificates.toPem(ca.rootCertificate());
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/x-pem-file"))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename("kurum.pem").build().toString())
+                .body(pem);
+    }
+
+    private static ResponseEntity<byte[]> pdf(byte[] content, String filename) {
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename(parts[1] + "-" + doc.documentId() + ".pdf").build().toString())
-                .body(signed);
+                        ContentDisposition.attachment().filename(filename).build().toString())
+                .body(content);
+    }
+
+    /** Kayıtlı olmayan hesapta (ör. testte) sunucuda anahtar varmış gibi davranılır, hata imzalama adımında çıkar. */
+    private boolean ownKey(String institutionId) {
+        return institutions.all().stream().anyMatch(i -> i.id().equals(institutionId)) && !institutions.holdsKey(institutionId);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -99,6 +127,7 @@ class PanelController {
         if (principal != null) {
             mav.addObject("kurumId", principal.getName());
             mav.addObject("secenekler", secenekler(principal.getName()));
+            mav.addObject("anahtarKurumda", ownKey(principal.getName()));
         }
         return mav.addObject("hata", e.getMessage());
     }
@@ -110,6 +139,7 @@ class PanelController {
         if (principal != null) {
             mav.addObject("kurumId", principal.getName());
             mav.addObject("secenekler", secenekler(principal.getName()));
+            mav.addObject("anahtarKurumda", ownKey(principal.getName()));
         }
         return mav.addObject("hata", e.getMessage());
     }
@@ -122,6 +152,7 @@ class PanelController {
         if (principal != null) {
             mav.addObject("kurumId", principal.getName());
             mav.addObject("secenekler", secenekler(principal.getName()));
+            mav.addObject("anahtarKurumda", ownKey(principal.getName()));
         }
         return mav.addObject("hata", "Belge şu an imzalanamıyor: " + e.getMessage());
     }
@@ -137,6 +168,7 @@ class PanelController {
             String kurumId = principal.getName();
             model.addAttribute("kurumId", kurumId);
             model.addAttribute("secenekler", secenekler(kurumId));
+            model.addAttribute("anahtarKurumda", ownKey(kurumId));
         }
     }
 }

@@ -9,6 +9,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import com.trustlayer.dsv.ca.IptalSebebi;
@@ -21,7 +22,7 @@ import com.trustlayer.dsv.ra.RegistrationAuthority;
 @Controller
 class YonetimController {
 
-    record KurumSatiri(Institution kurum, boolean iptal, boolean yenilenebilir) {
+    record KurumSatiri(Institution kurum, boolean iptal, boolean yenilenebilir, boolean anahtarKurumda) {
     }
 
     record SebepSecenegi(String kod, String etiket) {
@@ -47,7 +48,8 @@ class YonetimController {
         model.addAttribute("basvurular", ra.applications());
         List<KurumSatiri> kurumlar = registry.all().stream()
                 .filter(i -> !i.id().startsWith("deney-"))
-                .map(i -> new KurumSatiri(i, ra.isRevoked(i.id()), ra.canRenew(i.id()))).toList();
+                .map(i -> new KurumSatiri(i, ra.isRevoked(i.id()), ra.canRenew(i.id()),
+                        !registry.holdsKey(i.id()))).toList();
         model.addAttribute("kurumlar", kurumlar);
         model.addAttribute("denetim", audit.recent(30));
         model.addAttribute("iptalSebepleri", SEBEPLER);
@@ -69,9 +71,9 @@ class YonetimController {
 
     /** İptal edilmiş sertifikanın yenisi. Operatör parolası da değişir: anahtarı çalan parolayı da almış olabilir. */
     @PostMapping("/yonetim/yenile")
-    String renew(@RequestParam String kod, Principal admin, RedirectAttributes flash) {
+    String renew(@RequestParam String kod, @RequestParam(required = false) MultipartFile csr, Principal admin, RedirectAttributes flash) {
         try {
-            ra.renew(kod, admin.getName());
+            ra.renew(kod, admin.getName(), CsrDosyasi.oku(csr));
             String password = accounts.newPassword();
             accounts.setPassword(kod, password);
             flash.addFlashAttribute("yeniHesap", kod);

@@ -24,6 +24,7 @@ import java.util.Properties;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,6 +35,7 @@ import com.trustlayer.dsv.ca.CertificateAuthority;
 import com.trustlayer.dsv.ca.IptalSebebi;
 import com.trustlayer.dsv.common.Algorithm;
 import com.trustlayer.dsv.common.Certificates;
+import com.trustlayer.dsv.institution.AnahtarIstegi;
 import com.trustlayer.dsv.institution.Institution;
 import com.trustlayer.dsv.institution.InstitutionRegistry;
 import com.trustlayer.dsv.ra.Application.Status;
@@ -72,6 +74,13 @@ public class RegistrationAuthority {
     /** Başvuruyu kaydeder ve kurumsal e-postaya tek kullanımlık kod gönderir. */
     public synchronized Application apply(String id, String displayName, Algorithm algorithm, String contactName,
             String email) {
+        return apply(id, displayName, algorithm, contactName, email, "");
+    }
+
+    /** @param csr anahtarını kendi üreten kurumun PEM sertifika isteği; boşsa anahtar onayda sunucuda üretilir */
+    public synchronized Application apply(String id, String displayName, Algorithm algorithm, String contactName,
+            String email, String csr) {
+        csr = trim(csr);
         id = trim(id);
         displayName = trim(displayName);
         contactName = trim(contactName);
@@ -88,6 +97,11 @@ public class RegistrationAuthority {
         if (!EMAIL.matcher(email).matches() || email.length() > 200) {
             throw new IllegalArgumentException("Geçerli bir kurumsal e-posta adresi girin.");
         }
+        if (!csr.isEmpty()) {
+            PKCS10CertificationRequest request = AnahtarIstegi.parse(csr);
+            registry.requireUnusedKey(request);
+            algorithm = AnahtarIstegi.algorithmOf(AnahtarIstegi.publicKey(request));
+        }
         if (algorithm == null) {
             throw new IllegalArgumentException("Algoritma seçin.");
         }
@@ -102,7 +116,7 @@ public class RegistrationAuthority {
         }
 
         Application app = new Application(id, displayName, algorithm, contactName, email, Status.KOD_BEKLIYOR,
-                Instant.now(), "");
+                Instant.now(), "", csr);
         String oneTimeCode = String.format("%06d", random.nextInt(1_000_000));
         // Önce gönderilir, sonra kaydedilir: SMTP hatasında kodu kimseye ulaşmamış bir "açık başvuru" kalıp aynı
         // kısa kodla yeniden başvuruyu engellemesin. Metot synchronized olduğu için kod kayıttan önce onaylanamaz.
@@ -114,7 +128,8 @@ public class RegistrationAuthority {
                     "Doğrulama e-postası gönderilemedi. E-posta adresini kontrol edip yeniden deneyin.");
         }
         save(new Stored(app, hash(oneTimeCode), Instant.now().plus(CODE_VALIDITY), 0));
-        audit.record("başvuran <" + email + ">", "BASVURU", id, displayName + ", " + algorithm);
+        audit.record("başvuran <" + email + ">", "BASVURU", id, displayName + ", " + algorithm
+                + (app.ownKey() ? ", anahtar kurumda" : ""));
         return app;
     }
 
@@ -145,7 +160,7 @@ public class RegistrationAuthority {
         return confirmed;
     }
 
-    /** CA yöneticisi onaylar: anahtar kurum tarafında üretilir, CA CSR'ı imzalar (K4). */
+    /** CA yöneticisi onaylar: CA, kurumun yüklediği ya da sunucuda üretilen anahtarın CSR'ını imzalar (K4). */
     public synchronized Application approve(String id, String actor) {
         Stored s = require(id);
         if (s.app.status() != Status.ONAY_BEKLIYOR) {
@@ -153,7 +168,11 @@ public class RegistrationAuthority {
         }
         // Başvurudan sonra aynı adla başka bir kurum onaylanmış olabilir.
         requireUniqueName(s.app.displayName());
-        registry.enroll(s.app.id(), s.app.displayName(), s.app.algorithm());
+        if (s.app.ownKey()) {
+            registry.enroll(s.app.id(), s.app.displayName(), AnahtarIstegi.parse(s.app.csr()));
+        } else {
+            registry.enroll(s.app.id(), s.app.displayName(), s.app.algorithm());
+        }
         Application approved = s.app.with(Status.ONAYLANDI, "");
         save(new Stored(approved, "", s.codeExpires, s.attempts));
         audit.record(actor, "ONAY", id, "sertifika verildi, " + s.app.algorithm());
@@ -176,7 +195,7 @@ public class RegistrationAuthority {
         if (!IptalSebebi.SECENEKLER.contains(sebep)) {
             throw new IllegalArgumentException("Geçersiz iptal sebebi: " + sebep);
         }
-        X509Certificate cert = registry.signingIdentity(institutionId).certificate();
+        X509Certificate cert = registry.certificate(institutionId);
         if (ca.currentCrl().isRevoked(cert)) {
             throw new IllegalArgumentException("Sertifika zaten iptal edilmiş: " + institutionId);
         }
@@ -190,27 +209,38 @@ public class RegistrationAuthority {
      * ({@link IptalSebebi#yenilenebilir}); diğer sebeplerde kurum yeni başvuruyla yeniden doğrulanır.
      */
     public synchronized void renew(String institutionId, String actor) {
+        renew(institutionId, actor, "");
+    }
+
+    /** @param csr anahtarını kendi üreten kurumun yeni anahtarı için PEM istek; sunucudaki anahtarda boş */
+    public synchronized void renew(String institutionId, String actor, String csr) {
         if (!canRenew(institutionId)) {
             throw new IllegalArgumentException("Yeni sertifika yalnız \"" + IptalSebebi.etiket(CRLReason.KEY_COMPROMISE)
                     + "\" ya da \"" + IptalSebebi.etiket(CRLReason.SUPERSEDED) + "\" sebebiyle iptalden sonra verilir: "
                     + institutionId);
         }
-        X509Certificate old = registry.signingIdentity(institutionId).certificate();
+        X509Certificate old = registry.certificate(institutionId);
         // İptalden sonra ad boşa çıkmış, başka bir kurum almış olabilir.
         requireUniqueName(Certificates.commonName(old));
-        registry.renew(institutionId);
-        X509Certificate cert = registry.signingIdentity(institutionId).certificate();
+        if (registry.holdsKey(institutionId)) {
+            registry.renew(institutionId);
+        } else if (trim(csr).isEmpty()) {
+            throw new IllegalArgumentException("Bu kurum anahtarını kendi üretiyor; yeni sertifika isteğini (.csr) yükleyin.");
+        } else {
+            registry.renew(institutionId, AnahtarIstegi.parse(trim(csr)));
+        }
+        X509Certificate cert = registry.certificate(institutionId);
         audit.record(actor, "YENILEME", institutionId, "seri " + old.getSerialNumber().toString(16) + " yerine "
                 + cert.getSerialNumber().toString(16));
     }
 
     public boolean canRenew(String institutionId) {
-        X509CRLEntry entry = ca.currentCrl().getRevokedCertificate(registry.signingIdentity(institutionId).certificate());
+        X509CRLEntry entry = ca.currentCrl().getRevokedCertificate(registry.certificate(institutionId));
         return entry != null && IptalSebebi.yenilenebilir(entry.getRevocationReason());
     }
 
     public boolean isRevoked(String institutionId) {
-        return ca.currentCrl().isRevoked(registry.signingIdentity(institutionId).certificate());
+        return ca.currentCrl().isRevoked(registry.certificate(institutionId));
     }
 
     /** En yeni başta. */
@@ -269,7 +299,8 @@ public class RegistrationAuthority {
         }
         Application app = new Application(id, p.getProperty("ad"), Algorithm.valueOf(p.getProperty("algoritma")),
                 p.getProperty("yetkili"), p.getProperty("eposta"), Status.valueOf(p.getProperty("durum")),
-                Instant.parse(p.getProperty("olusturma")), p.getProperty("not", ""));
+                Instant.parse(p.getProperty("olusturma")), p.getProperty("not", ""),
+                p.getProperty("csr", ""));
         return new Stored(app, p.getProperty("kod-ozeti", ""), Instant.parse(p.getProperty("kod-son")),
                 Integer.parseInt(p.getProperty("deneme", "0")));
     }
@@ -283,6 +314,7 @@ public class RegistrationAuthority {
         p.setProperty("durum", s.app.status().name());
         p.setProperty("olusturma", s.app.createdAt().toString());
         p.setProperty("not", s.app.note());
+        p.setProperty("csr", s.app.csr());
         p.setProperty("kod-ozeti", s.codeHash);
         p.setProperty("kod-son", s.codeExpires.toString());
         p.setProperty("deneme", Integer.toString(s.attempts));

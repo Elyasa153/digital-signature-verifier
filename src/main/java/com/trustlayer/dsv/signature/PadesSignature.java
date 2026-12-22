@@ -19,6 +19,7 @@ import java.util.Collection;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -49,6 +50,7 @@ import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoGeneratorBuilder;
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder;
 import org.bouncycastle.tsp.TSPAlgorithms;
 import org.bouncycastle.tsp.TimeStampToken;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import com.trustlayer.dsv.ca.CertificateAuthority;
@@ -65,11 +67,17 @@ import com.trustlayer.dsv.tsa.TimestampAuthority;
 class PadesSignature implements PdfSigner, PdfVerifier {
 
     private final CertificateAuthority ca;
-    private final TimestampAuthority tsa;
+    /** İmza değerini alır, DER kodlu damgayı döner. */
+    private final UnaryOperator<byte[]> stamper;
 
+    @Autowired
     PadesSignature(CertificateAuthority ca, TimestampAuthority tsa) {
+        this(ca, tsa::stamp);
+    }
+
+    PadesSignature(CertificateAuthority ca, UnaryOperator<byte[]> stamper) {
         this.ca = ca;
-        this.tsa = tsa;
+        this.stamper = stamper;
     }
 
     @Override
@@ -117,7 +125,7 @@ class PadesSignature implements PdfSigner, PdfVerifier {
     private CMSSignedData timestamped(CMSSignedData cms) throws IOException {
         SignerInformation signer = cms.getSignerInfos().getSigners().iterator().next();
         Attribute stamp = new Attribute(PKCSObjectIdentifiers.id_aa_signatureTimeStampToken,
-                new DERSet(ASN1Primitive.fromByteArray(tsa.stamp(signer.getSignature()))));
+                new DERSet(ASN1Primitive.fromByteArray(stamper.apply(signer.getSignature()))));
         return CMSSignedData.replaceSigners(cms, new SignerInformationStore(
                 SignerInformation.replaceUnsignedAttributes(signer, new AttributeTable(stamp))));
     }

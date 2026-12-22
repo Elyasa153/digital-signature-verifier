@@ -31,7 +31,7 @@
             <thead><tr><th>Kurum</th><th>Yetkili</th><th>Durum</th><th></th></tr></thead>
             <tbody>
             <tr th:each="b : ${basvurular}" th:attr="data-durum=${b.status()}">
-                <td><strong th:text="${b.displayName()}"></strong><br><small><span class="seri" th:text="${b.id()}"></span> · <span th:text="${b.algorithm()}"></span></small></td>
+                <td><strong th:text="${b.displayName()}"></strong><br><small><span class="seri" th:text="${b.id()}"></span> · <span th:text="${b.algorithm()}"></span></small><br th:if="${b.ownKey()}"><small th:if="${b.ownKey()}">Anahtar kurumda</small></td>
                 <td th:text="${b.contactName()}"></td>
                 <td>
                     <span class="durum" th:text="${b.status().etiket()}"></span>
@@ -61,7 +61,7 @@
             <thead><tr><th>Kurum</th><th>Algoritma</th><th>Sertifika</th><th></th></tr></thead>
             <tbody>
             <tr th:each="k : ${kurumlar}">
-                <td><strong th:text="${k.kurum().displayName()}"></strong><br><small class="seri" th:text="${k.kurum().id()}"></small></td>
+                <td><strong th:text="${k.kurum().displayName()}"></strong><br><small class="seri" th:text="${k.kurum().id()}"></small><br th:if="${k.anahtarKurumda()}"><small th:if="${k.anahtarKurumda()}">Anahtar kurumda</small></td>
                 <td th:text="${k.kurum().algorithm()}"></td>
                 <td><span class="durum" th:classappend="${k.iptal()} ? 'iptal' : 'gecerli'" th:text="${k.iptal()} ? 'İptal edildi' : 'Geçerli'"></span></td>
                 <td class="eylem">
@@ -74,8 +74,10 @@
                         <input name="gerekce" placeholder="Not (isteğe bağlı)" maxlength="200">
                         <button type="submit" class="tehlike">İptal et</button>
                     </form>
-                    <form th:if="${k.yenilenebilir()}" method="post" th:action="@{/yonetim/yenile}">
+                    <form th:if="${k.yenilenebilir()}" method="post" enctype="multipart/form-data" th:action="@{/yonetim/yenile}">
                         <input type="hidden" name="kod" th:value="${k.kurum().id()}">
+                        <input th:if="${k.anahtarKurumda()}" type="file" name="csr" accept=".csr,.pem" required
+                               th:attr="aria-label=${'Yeni sertifika isteği: ' + k.kurum().displayName()}">
                         <button type="submit">Yeni sertifika ver</button>
                     </form>
                 </td>

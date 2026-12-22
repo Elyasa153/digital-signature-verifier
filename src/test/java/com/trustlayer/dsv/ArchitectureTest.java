@@ -29,6 +29,7 @@ class ArchitectureTest {
             "tsa", Set.of("ca", "common"),
             "signature", Set.of("ca", "tsa", "common"),
             "experiment", Set.of("signature", "institution", "common"),
+            "arac", Set.of("signature", "institution", "common"),
             "ra", Set.of("institution", "ca", "common"));
     // web her şeyi kullanabilir, listede yok.
 
