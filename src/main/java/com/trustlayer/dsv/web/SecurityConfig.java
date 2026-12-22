@@ -1,7 +1,11 @@
 package com.trustlayer.dsv.web;
 
+import java.io.IOException;
+import java.time.Clock;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
@@ -9,7 +13,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.web.filter.OncePerRequestFilter;
 
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -20,10 +29,16 @@ import jakarta.servlet.http.HttpServletResponse;
  *   CA yöneticisi belge üretemez, operatör kurum ekleyemez. Girişsiz istekler /login sayfasına yönlendirilir.
  * - Oturumla yapılan her POST CSRF belirteci ister: başka bir site, girişli kurumun tarayıcısına belge ürettiremez.
  *   /dogrula ve /tsa hariç: oturumsuz, kimse adına işlem yapmaz.
+ * - /login: IP başına 10 dakikada en fazla 10 hatalı deneme. Sınır hesaba değil IP'ye konur; yoksa saldırgan
+ *   bilerek yanlış parola girip kurumu kendi hesabının dışında bırakabilirdi.
  */
 @Configuration
 @EnableWebSecurity
 class SecurityConfig {
+
+    static final int MAX_FAILED_LOGINS = 10;
+
+    private final BasvuruRateLimiter loginLimiter = new BasvuruRateLimiter(Clock.systemUTC(), MAX_FAILED_LOGINS);
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -36,6 +51,7 @@ class SecurityConfig {
                 .requestMatchers("/yonetim", "/yonetim/**").hasRole(AccountStore.ROLE_ADMIN)
                 .anyRequest().permitAll()
             )
+            .addFilterBefore(loginLimitFilter(), UsernamePasswordAuthenticationFilter.class)
             // Rolün açamadığı sayfada ham 403 yerine açıklama ve kendi sayfasına dönüş linki.
             .exceptionHandling(e -> e.accessDeniedPage("/yetkisiz"))
             .formLogin(form -> form
@@ -46,6 +62,13 @@ class SecurityConfig {
                     protected String determineTargetUrl(HttpServletRequest req, HttpServletResponse res, Authentication auth) {
                         return homePage(auth);
                     }
+
+                    @Override
+                    public void onAuthenticationSuccess(HttpServletRequest req, HttpServletResponse res,
+                            Authentication auth) throws IOException, ServletException {
+                        loginLimiter.release(req.getRemoteAddr());
+                        super.onAuthenticationSuccess(req, res, auth);
+                    }
                 })
                 .permitAll()
             )
@@ -55,6 +78,22 @@ class SecurityConfig {
                 .permitAll()
             );
         return http.build();
+    }
+
+    /** Deneme parola kontrolünden önce sayılır; eşzamanlı istekler sınırı birlikte aşamaz. */
+    private OncePerRequestFilter loginLimitFilter() {
+        var loginPost = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/login");
+        return new OncePerRequestFilter() {
+            @Override
+            protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
+                    throws ServletException, IOException {
+                if (loginPost.matches(req) && !loginLimiter.tryAcquire(req.getRemoteAddr())) {
+                    res.sendRedirect(req.getContextPath() + "/login?sinir");
+                    return;
+                }
+                chain.doFilter(req, res);
+            }
+        };
     }
 
     /** Girişli kullanıcının ana sayfası: CA yöneticisi /yonetim, kurum /panel. */

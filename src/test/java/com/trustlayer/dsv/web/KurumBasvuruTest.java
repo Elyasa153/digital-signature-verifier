@@ -34,6 +34,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.trustlayer.dsv.common.Algorithm;
@@ -255,5 +256,26 @@ class KurumBasvuruTest {
 
     private Status durum(String id) {
         return ra.applications().stream().filter(a -> a.id().equals(id)).findFirst().orElseThrow().status();
+    }
+
+    /** Sınır IP'ye konur: on hatalı denemeden sonra doğru parola da reddedilir, başka IP etkilenmez. */
+    @Test
+    void failedLoginsAreLimitedPerIp() throws Exception {
+        for (int i = 1; i <= 9; i++) {
+            loginFrom("203.0.113.50", "yanlis-" + i).andExpect(redirectedUrl("/login?error"));
+        }
+        // Başarılı giriş hakkı ne tüketir ne de önceki hatalı denemeleri siler.
+        loginFrom("203.0.113.50", "demo-parola").andExpect(authenticated());
+        loginFrom("203.0.113.50", "yanlis-10").andExpect(redirectedUrl("/login?error"));
+        loginFrom("203.0.113.50", "demo-parola").andExpect(redirectedUrl("/login?sinir")).andExpect(unauthenticated());
+        loginFrom("203.0.113.51", "demo-parola").andExpect(authenticated());
+        mvc.perform(get("/login").param("sinir", "")).andExpect(content().string(containsString("Çok fazla hatalı deneme")));
+    }
+
+    private ResultActions loginFrom(String ip, String password) throws Exception {
+        return mvc.perform(post("/login").with(csrf()).with(r -> {
+            r.setRemoteAddr(ip);
+            return r;
+        }).param("username", "ornek-hastane").param("password", password));
     }
 }

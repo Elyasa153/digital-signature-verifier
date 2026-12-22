@@ -1,6 +1,7 @@
 package com.trustlayer.dsv.web;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
@@ -55,7 +56,8 @@ class BasvuruEpostaHatasiTest {
 
         doNothing().when(sender).send(anyString(), anyString(), any());
         apply().andExpect(status().isOk())
-                .andExpect(content().string(containsString("adresine gönderildi")));
+                .andExpect(content().string(containsString("adresine gönderildi")))
+                .andExpect(content().string(not(containsString("sunucu günlüğüne yazılır"))));
     }
 
     private ResultActions apply() throws Exception {

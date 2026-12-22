@@ -38,7 +38,7 @@
             <span class="ik ik-unlem" aria-hidden="true"></span>
             <span>
                 Doğrulama kodu <strong th:text="${basvuru.email()}"></strong> adresine gönderildi (15 dakika geçerli).
-                <small>Demo: e-posta sunucusu yok, kod sunucu günlüğüne yazılır.</small>
+                <small th:if="${demoEposta}">Demo: e-posta sunucusu yok, kod sunucu günlüğüne yazılır.</small>
             </span>
         </p>
         <input type="hidden" name="kod" th:value="${basvuru != null ? basvuru.id() : kodBekleyen}">
